@@ -56,6 +56,8 @@
         text-align:center; gap:clamp(2px,.6vh,8px); padding-top:clamp(2px,1vh,14px)}
   .eyebrow{font-size:clamp(9px,1.2vw,13px); letter-spacing:.4em; text-transform:uppercase;
     color:#ffd6e6; text-shadow:0 0 26px rgba(255,150,190,.6)}
+  .hero{transition:opacity .55s ease}
+  .hero.dim{opacity:.10}
   h1{
     margin:0; font-size:clamp(27px,5.6vw,76px); line-height:.92; letter-spacing:-.015em;
     font-weight:800; text-transform:uppercase;
@@ -327,7 +329,6 @@
               <button class="mint" id="btnWa">💬 WhatsApp</button>
               <button class="ghost" id="btnCopy">🔗 Copy link</button>
               <button class="ghost" id="btnNative">📤 More…</button>
-              <button class="ghost" id="btnDonate">💛 Buy me a chai</button>
             </div>
           </section>
 
@@ -570,7 +571,7 @@ const app = $("app") || { getBoundingClientRect: () => ({ width: window.innerWid
 const cvs = $("scene");
 const ctx = cvs.getContext("2d", { alpha: true });
 let W = 1, H = 1, DPR = 1;
-const quality = { level: 2, fpsAcc: 0, fpsN: 0, lastChange: 0 };
+const quality = { level: 2, fpsAcc: 0, fpsN: 0, lastChange: 0, bad: 0 };
 let VIEW_FAR = 52;   // set from the quality tier
 function viewFar() { return quality.level >= 2 ? 48 : quality.level === 1 ? 36 : 26; }
 
@@ -983,7 +984,6 @@ function drawScene(t, cf) {
 
   for (const obj of objects) {
     if (obj.detail && quality.level < 2) continue;
-    if (obj.far && quality.level < 1) continue;
     let world;
     if (obj.part) {
       const local = typeof obj.part.local === "function" ? obj.part.local(t) : obj.part.local;
@@ -1020,6 +1020,8 @@ function drawScene(t, cf) {
       // distance fog-out: a big world needs a draw distance, and weaker
       // phones get a shorter one
       if (bd > VIEW_FAR + obj.mesh.rad) continue;
+      // lightest tier keeps the houses and trees, but only the near ones
+      if (quality.level === 0 && obj.far && bd > 20) continue;
       const rad = obj.mesh.rad * Math.max(Math.abs(world[0]), Math.abs(world[5]), Math.abs(world[10])) + 0.35;
       if (bd < -rad) continue;
       const bx2 = bvx * cf.right[0] + bvy * cf.right[1] + bvz * cf.right[2];
@@ -1261,69 +1263,92 @@ function buildDog() {
   const P = dog.parts;
   const push = (m, local, opts = {}) => P.push({ m, local, ...opts });
 
+  /* the coat colours, taken off the reference drawing */
+  const FUR    = [232, 194, 143];   // warm cream-tan
+  const FUR_D  = [214, 172, 120];   // shaded tan
+  const WHITE  = [255, 252, 246];   // blaze, muzzle, chest, socks
+  const EAR    = [170, 122,  82];   // brown floppy ears
+  const COLLAR = [242, 158,  48];   // amber collar
+
   /* ---- puppy proportions: small body, big round head, stubby legs ---- */
   // body + chest
-  push(sphere(0.74, 8, 6, COL.fur), trs(0, 0.72, -0.04, 0, 0, 0, 1.02, 0.92, 0.94));
-  push(sphere(0.56, 7, 5, COL.cream), trs(0, 0.68, 0.36, 0, 0, 0, 0.94, 0.92, 0.66));
+  push(sphere(0.74, 8, 6, FUR), trs(0, 0.72, -0.04, 0, 0, 0, 1.02, 0.92, 0.94));
+  push(sphere(0.54, 7, 5, WHITE), trs(0, 0.70, 0.34, 0, 0, 0, 0.86, 0.90, 0.64));
   // haunches
-  push(sphere(0.4, 6, 4, COL.furDark), trs(-0.5, 0.42, -0.24, 0, 0, 0, 1, 0.92, 1.1));
-  push(sphere(0.4, 6, 4, COL.furDark), trs(0.5, 0.42, -0.24, 0, 0, 0, 1, 0.92, 1.1));
-  // stubby legs & big puppy paws — these swing with the walk cycle
-  for (const sx of [-1, 1]) {
-    const ph = sx < 0 ? 0 : Math.PI;      // diagonal-ish trot
-    const swing = () => Math.sin(dog.phase + ph) * dog.walk;
-    const lift = () => Math.max(0, Math.sin(dog.phase + ph)) * dog.walk;
-    push(cyl(0.18, 0.16, 0.34, 6, COL.fur), t =>
-      trs(sx * 0.34, 0.02 + lift() * 0.05, 0.34 + swing() * 0.1, swing() * 0.42, 0, 0));
-    push(sphere(0.22, 6, 4, COL.cream), t =>
-      trs(sx * 0.34, 0.06 + lift() * 0.07, 0.42 + swing() * 0.13, 0, 0, 0, 1, 0.66, 1.12));
+  push(sphere(0.4, 6, 4, FUR_D), trs(-0.5, 0.42, -0.24, 0, 0, 0, 1, 0.92, 1.1));
+  push(sphere(0.4, 6, 4, FUR_D), trs(0.5, 0.42, -0.24, 0, 0, 0, 1, 0.92, 1.1));
+  /* ---- four legs: front pair + back pair, trotting on diagonal pairs ---- */
+  const legs = [
+    { sx: -1, z:  0.36, ph: 0 },        // front left
+    { sx:  1, z:  0.36, ph: Math.PI },  // front right
+    { sx: -1, z: -0.34, ph: Math.PI },  // back left
+    { sx:  1, z: -0.34, ph: 0 },        // back right
+  ];
+  for (const L of legs) {
+    const swing = () => Math.sin(dog.phase + L.ph) * dog.walk;
+    const lift = () => Math.max(0, Math.sin(dog.phase + L.ph)) * dog.walk;
+    const x = L.sx * (L.z > 0 ? 0.34 : 0.40);
+    push(cyl(0.18, 0.155, 0.36, 6, FUR), t =>
+      trs(x, 0.03 + lift() * 0.06, L.z + swing() * 0.1, swing() * 0.45, 0, 0));
+    // white sock + paw
+    push(sphere(0.225, 6, 4, WHITE), t =>
+      trs(x, 0.07 + lift() * 0.08, L.z + 0.07 + swing() * 0.13, 0, 0, 0, 1, 0.68, 1.12));
+    // pink pad, peeking out under the paw
+    push(sphere(0.095, 5, 3, [255, 168, 182]), t =>
+      trs(x, -0.035 + lift() * 0.08, L.z + 0.09 + swing() * 0.13, 0, 0, 0, 1.05, 0.42, 0.95), { detail: true });
   }
 
   // head group: bobs, tilts, looks around — scaled up for puppy cuteness
   const headLocal = t => {
     const tilt = Math.sin(t * 0.7) * 0.06 + dog.tilt * 0.5;
     const bob = Math.sin(t * 1.5) * 0.03;
-    return trs(0, 1.5 + bob, 0.1, 0, dog.look * 0.26, tilt, 1.14, 1.14, 1.14);
+    return trs(0, 1.52 + bob, 0.1, 0, dog.look * 0.26, tilt, 1.18, 1.17, 1.17);
   };
-  push(sphere(0.88, 10, 7, COL.fur), headLocal);
+  push(sphere(0.88, 10, 7, FUR), headLocal);
   // muzzle
-  push(sphere(0.4, 8, 6, COL.cream), t => mul(headLocal(t), trs(0, -0.28, 0.64, 0, 0, 0, 1.0, 0.8, 1.0)));
+  // the white mask: muzzle + chin
+  push(sphere(0.40, 8, 6, WHITE), t => mul(headLocal(t), trs(0, -0.31, 0.72, 0, 0, 0, 0.92, 0.80, 0.96)));
+  // a thin white blaze running up the forehead, from the nose to the crown
+  push(sphere(0.26, 8, 6, WHITE), t =>
+    mul(headLocal(t), trs(0, 0.10, 0.72, 0.10, 0, 0, 0.52, 0.95, 0.34)));
   // nose
-  push(sphere(0.128, 6, 4, COL.nose), t => mul(headLocal(t), trs(0, -0.2, 0.96, 0, 0, 0, 1.15, 0.9, 0.8)));
+  push(sphere(0.115, 7, 5, COL.nose), t => mul(headLocal(t), trs(0, -0.155, 1.02, 0, 0, 0, 1.25, 0.95, 0.85)));
   // smile
   for (let i = -2; i <= 2; i++) {
     const a = Math.abs(i);
     push(sphere(0.03, 4, 3, COL.nose),
-      t => mul(headLocal(t), trs(i * 0.075, -0.5 + a * 0.02, 0.9 - a * 0.03, 0, 0, 0)), { detail: true });
+      t => mul(headLocal(t), trs(i * 0.072, -0.49 + a * 0.02, 0.94 - a * 0.03, 0, 0, 0)), { detail: true });
   }
   // tongue
-  push(sphere(0.062, 5, 4, COL.pink),
-    t => mul(headLocal(t), trs(0, -0.58, 0.86, 0.5, 0, 0, 1, 0.75, 0.55)), { detail: true });
+  push(sphere(0.075, 5, 4, COL.pink),
+    t => mul(headLocal(t), trs(0, -0.56, 0.94, 0.45, 0, 0, 1, 0.78, 0.6)), { detail: true });
   // eyes — big, round, glossy
   for (const sx of [-1, 1]) {
-    push(sphere(0.148, 8, 6, COL.eye), t =>
-      mul(headLocal(t), trs(sx * 0.33, 0.1, 0.795, 0, 0, 0, 1, dog.blink ? 0.09 : 1, 1)));
+    push(sphere(0.178, 8, 6, COL.eye), t =>
+      mul(headLocal(t), trs(sx * 0.345, 0.11, 0.775, 0, 0, 0, 1, dog.blink ? 0.09 : 1, 1)));
     // placed half-outside the eyeball so they read as glossy catchlights
-    push(sphere(0.05, 5, 4, COL.white), t =>
-      mul(headLocal(t), trs(sx * 0.357, 0.162, 0.927, 0, 0, 0, 1, dog.blink ? 0.07 : 1, 1)));
-    push(sphere(0.026, 4, 3, COL.white), t =>
-      mul(headLocal(t), trs(sx * 0.374, 0.078, 0.934, 0, 0, 0, 1, dog.blink ? 0.07 : 1, 1)), { detail: true });
+    push(sphere(0.068, 5, 4, COL.white), t =>
+      mul(headLocal(t), trs(sx * 0.30, 0.185, 0.915, 0, 0, 0, 1, dog.blink ? 0.07 : 1, 1)));
+    push(sphere(0.034, 4, 3, COL.white), t =>
+      mul(headLocal(t), trs(sx * 0.405, 0.045, 0.918, 0, 0, 0, 1, dog.blink ? 0.07 : 1, 1)), { detail: true });
   }
   // floppy ears
   for (const sx of [-1, 1]) {
-    push(sphere(1, 7, 5, COL.ear), t =>
-      mul(headLocal(t), trs(sx * 0.78, -0.02, -0.02, 0.12, 0, sx * (0.34 + Math.sin(t * 2.2 + sx) * 0.05),
-                           0.34, 0.62, 0.24)));
+    push(sphere(1, 8, 6, EAR), t =>
+      mul(headLocal(t), trs(sx * 0.80, -0.14, 0.02, 0.10, sx * 0.06,
+                           sx * (0.56 + Math.sin(t * 2.2 + sx) * 0.05),
+                           0.38, 0.78, 0.26)));
   }
   // collar + tag
-  push(cyl(0.48, 0.46, 0.13, 10, COL.collar, mesh(), false), trs(0, 1.16, 0.12, 0, 0, 0));
-  push(sphere(0.09, 5, 4, COL.gold), trs(0, 1.06, 0.56, 0, 0, 0, 1, 1.2, 0.6));
-  // party hat (scaled with the head)
-  push(cone(0.34, 0.62, 10, COL.collar), t => mul(headLocal(t), trs(0, 0.56, 0.02, -0.16, 0.4, 0.08)));
-  push(cyl(0.36, 0.34, 0.06, 10, COL.gold, mesh(), false), t => mul(headLocal(t), trs(0, 0.54, 0.02, -0.16, 0.4, 0.08)));
-  push(sphere(0.11, 5, 4, COL.white), t => mul(headLocal(t), trs(0.06, 1.28, -0.06, 0, 0, 0)));
+  push(cyl(0.52, 0.50, 0.14, 12, COLLAR, mesh(), false), trs(0, 1.05, 0.16, 0, 0, 0));
+  push(sphere(0.105, 5, 4, COL.gold), trs(0, 0.94, 0.62, 0, 0, 0, 1, 1.3, 0.6));
+  // a pale tip to the tail
+  push(sphere(0.085, 4, 3, WHITE), t => {
+    const wag = Math.sin(t * (dog.excited > 0 ? 13 : 5.2)) * (dog.excited > 0 ? 0.62 : 0.34);
+    return trs(0.08 + wag * 0.14, 1.16, -1.12, -0.7, wag, wag * 0.4);
+  }, { detail: true });
   // tail
-  push(cyl(0.12, 0.04, 0.6, 6, COL.furDark), t => {
+  push(cyl(0.12, 0.04, 0.6, 6, FUR_D), t => {
     const wag = Math.sin(t * (dog.excited > 0 ? 13 : 5.2)) * (dog.excited > 0 ? 0.62 : 0.34);
     return trs(0.08, 0.86, -0.78, -0.7 + Math.sin(t * 5) * 0.08, wag, wag * 0.4);
   });
@@ -1933,7 +1958,7 @@ function textPoints(lines, maxW, weight) {
     if (widest <= maxW) break;
     fs *= 0.9;
   }
-  const lh = fs * 1.06;
+  const lh = fs * 0.96;
   const startY = _txtCvs.height / 2 - (lines.length - 1) * lh * 0.5;
   g.font = "900 " + fs + "px 'Avenir Next', 'Trebuchet MS', system-ui, sans-serif";
   lines.forEach((l, i) => g.fillText(l, _txtCvs.width / 2, startY + i * lh));
@@ -1955,21 +1980,29 @@ function textPoints(lines, maxW, weight) {
 }
 
 function burstText(text, cx, cy, opts = {}) {
-  const maxW = Math.min(W * 0.86, 480);
-  const { pts } = textPoints(text, maxW, 1);
-  if (!pts.length) return;
+  const maxW = opts.maxW || Math.min(W * 0.88, 520);
+  const raw = textPoints(text, maxW, 1).pts;
+  if (!raw.length) return;
+  // the lightest tier gets half the letters plus fatter dots — same word,
+  // a quarter of the spark cost
+  const thin = quality.level === 0 && raw.length > 700;
+  const pts = thin ? raw.filter((_, i) => (i & 1) === 0) : raw;
   const scale = opts.scale || 1;
+  // dot size follows the size of the word block, so letters stay legible
+  // instead of melting into one white blob on a phone
+  const dot = clamp(maxW / 135, 1.5, 5.0) * (thin ? 1.45 : 1);
   const life = opts.life || 3.1;
   const col = opts.col || [255, 232, 170];
   makeRoom(pts.length + 1);
+  const room = sparkBudget() + 120;
   for (const [px, py] of pts) {
-    if (sparks.length >= sparkBudget() + 120) break;
+    if (sparks.length >= room + pts.length) break;
     sparks.push({
       x: cx, y: cy, cx, cy,
       hx: cx + px * scale, hy: cy + py * scale,
       sx: 0, sy: 0, t: 0,
       life: 0, max: life + rnd(0.35, -0.15), col,
-      size: rnd(2.1, 1.25), grav: 0, glow: 1,
+      size: rnd(dot * 1.45, dot * 0.85), grav: 0, glow: 1,
       ph: Math.random() * TAU,
       css: "rgb(" + (col[0] | 0) + "," + (col[1] | 0) + "," + (col[2] | 0) + ")",
     });
@@ -2273,9 +2306,15 @@ function paintCopy() {
   document.title = from
     ? from + " sent you a Happy New Year 2027 wish"
     : "Happy New Year 2027 \u2014 a little 3D world";
-  if ($("fFrom")) $("fFrom").value = state.from;
-  if ($("fTo")) $("fTo").value = state.to;
-  if ($("fWish")) $("fWish").value = state.wish;
+  const put = (id, v) => {
+    const el = $(id);
+    if (!el) return;
+    if (document.activeElement === el) return;   // don't fight the caret
+    if (el.value !== v) el.value = v;
+  };
+  put("fFrom", state.from);
+  put("fTo", state.to);
+  put("fWish", state.wish);
   if ($("wCount")) $("wCount").textContent = String(state.wish.length);
 }
 function esc(s) {
@@ -2450,17 +2489,27 @@ function buildTrackList() {
 }
 
 /* ============================== SHARING ============================= */
+/* read whatever is in the sheet right now — a half-typed name still counts */
+function liveField(id, fallback) {
+  const el = $(id);
+  const v = el ? el.value.trim().slice(0, 150) : "";
+  return v || fallback || "";
+}
 function shareLink() {
-  let base = location.href.split("#")[0].split("?")[0];
+  const base = location.href.split("#")[0].split("?")[0];
+  const from = liveField("fFrom", state.from);
+  const to = liveField("fTo", state.to);
+  const wish = liveField("fWish", state.wish);
   const p = new URLSearchParams();
-  if (state.from) p.set("from", state.from);
-  if (state.to) p.set("to", state.to);
-  if (state.wish) p.set("wish", state.wish);
+  if (from) p.set("from", from.slice(0, 18));
+  if (to) p.set("to", to.slice(0, 18));
+  if (wish) p.set("wish", wish);
   const q = p.toString();
   return base + (q ? "?" + q : "");
 }
 function shareMessage() {
-  const who = state.from ? state.from + " has sent you" : "You have been sent";
+  const from = liveField("fFrom", state.from);
+  const who = from ? from + " has sent you" : "You have been sent";
   return who + " a wish 🎁\n\nOpen your little 3D New Year world:\n" + shareLink() +
          "\n\n(Happy New Year 2027 ✨)";
 }
@@ -2534,7 +2583,6 @@ function hitDog(x, y) {
 
 /* ============================= COUNTDOWN ============================ */
 const YEAR = 2027;
-const DONATE_URL = "";   // ← paste a Ko-fi / Razorpay / UPI link here when it is ready
 let megaDone = false;
 function tickCountdown() {
   const now = new Date();
@@ -2564,13 +2612,28 @@ function megaParty() {
 }
 
 /* ============================ CELEBRATIONS ========================== */
+let heroDimTimer = null;
+function dimHero(sec) {
+  const h = document.querySelector(".hero");
+  if (!h) return;
+  h.classList.add("dim");
+  clearTimeout(heroDimTimer);
+  heroDimTimer = setTimeout(() => h.classList.remove("dim"), sec * 1000);
+}
 function firecracker() {
-  const nm = (state.to || "").toUpperCase();
-  launchFirework(W * 0.5, H * 0.46, [255, 226, 150], {
+  const nm = (state.to || "").trim().toUpperCase();
+  launchFirework(W * 0.5, H * 0.315, [255, 232, 160], {
     text: nm ? ["HAPPY", "NEW YEAR", nm] : ["HAPPY", "NEW YEAR", String(YEAR)],
-    tb: { scale: Math.min(W / 470, 1.0), life: 3.6, col: [255, 236, 186] },
+    tb: {
+      scale: 1,
+      life: 4.6,
+      col: [255, 240, 200],
+      maxW: Math.min(W * 0.86, 520),
+    },
     fromX: W * 0.5,
   });
+  // get the headline out of the way so the sky can spell it properly
+  dimHero(4.4);
   toast("look up ✨");
 }
 function lanternNow() {
@@ -2735,6 +2798,7 @@ function showPanel(i) {
 let wishI = 0;
 const WISH_EVERY = 7.5;          // seconds per wish
 let wishAt = 0;
+let wishHold = 0;                // punches in a freshly written wish
 function paintWish() {
   const list = wishList();
   wishI = ((wishI % list.length) + list.length) % list.length;
@@ -2754,6 +2818,7 @@ function stepWish(d, silent) {
 }
 function tickWishes() {
   if (!opened || document.hidden) return;
+  if (clock < wishHold) return;
   if (clock - wishAt < WISH_EVERY) return;
   // hold still while a sheet is open, or while the card is being swiped
   if (document.querySelector(".sheet.on")) return;
@@ -2883,13 +2948,13 @@ function closeSheets() {
    you (or a landmark if he is feeling brave), trots there, sniffs about,
    and comes running back if you get too far away. */
 function pickDogTarget() {
-  const brave = Math.random() < 0.3;
+  const brave = Math.random() < 0.28;
   if (brave) {
-    const a = rnd(Math.PI * 2, 0), r = rnd(WORLD_R * 0.55, 6);
-    dog.tx = Math.cos(a) * r;
-    dog.tz = Math.sin(a) * r;
+    const a = rnd(Math.PI * 2, 0), r = rnd(11, 6);
+    dog.tx = clamp(player.x + Math.cos(a) * r, -WORLD_R + 2, WORLD_R - 2);
+    dog.tz = clamp(player.z + Math.sin(a) * r, -WORLD_R + 2, WORLD_R - 2);
   } else {
-    const a = rnd(Math.PI * 2, 0), r = rnd(10, 3.2);
+    const a = rnd(Math.PI * 2, 0), r = rnd(6.5, 2.6);
     dog.tx = clamp(player.x + Math.cos(a) * r, -WORLD_R + 2, WORLD_R - 2);
     dog.tz = clamp(player.z + Math.sin(a) * r, -WORLD_R + 2, WORLD_R - 2);
   }
@@ -2898,14 +2963,14 @@ function pickDogTarget() {
 
 function updateDog(dt, clock) {
   const away = Math.hypot(dog.pos[0] - player.x, dog.pos[2] - player.z);
-  if (away > 15) { dog.tx = player.x + rnd(3, -3); dog.tz = player.z + rnd(3.4, 1.4); dog.wait = 4; }
+  if (away > 11) { dog.tx = player.x + rnd(3, -3); dog.tz = player.z + rnd(3.4, 1.4); dog.wait = 4; }
 
   const dx = dog.tx - dog.pos[0], dz = dog.tz - dog.pos[2];
   const dist = Math.sqrt(dx * dx + dz * dz);
   if (dist > 0.12) {
     dog.walk = Math.min(1, dog.walk + dt * 3.2);
     // a pup bolting after you is faster than a pup sniffing about
-    const speed = (away > 11 ? 2.6 : 0.85) + (dog.excited > 0 ? 0.7 : 0);
+    const speed = (away > 8 ? 2.6 : 0.85) + (dog.excited > 0 ? 0.7 : 0);
     const step = Math.min(dist, speed * dt);
     dog.pos[0] += (dx / dist) * step;
     dog.pos[2] += (dz / dist) * step;
@@ -3046,8 +3111,16 @@ function loop(now) {
     quality.fpsAcc = 0; quality.fpsN = 0;
     const lv = quality.level;
     if (!window.__qPinned) {
-      if (fps < 46 && quality.level > 0) { quality.level--; quality.lastChange = now; }
-      else if (fps > 58 && quality.level < 2 && now - quality.lastChange > 6000) quality.level++;
+      if (fps < 46) quality.bad++; else quality.bad = 0;
+      // one short stall (a firework, a tab switch) is not a reason to strip
+      // the world back — it has to stay slow for a couple of windows
+      if (quality.bad >= 2 && quality.level > 0 && now - quality.lastChange > 4000) {
+        const floor = fps < 26 ? 0 : 1;      // tier 0 only for true potatoes
+        if (quality.level > floor) { quality.level--; quality.lastChange = now; }
+        quality.bad = 0;
+      } else if (fps > 56 && quality.level < 2 && now - quality.lastChange > 8000) {
+        quality.level++; quality.lastChange = now; quality.bad = 0;
+      }
       if (quality.level !== lv) { applyRenderScale(); VIEW_FAR = viewFar(); }
     }
   }
@@ -3110,10 +3183,6 @@ function wire() {
   on("btnWa", shareWhatsApp);
   on("btnCopy", copyLink);
   on("btnNative", nativeShare);
-  on("btnDonate", () => {
-    if (DONATE_URL) window.open(DONATE_URL, "_blank");
-    else toast("donation link lands in the next update 💛");
-  });
   // panel 3 — the pup
   on("patBtn", petPup);
   on("btnTreat", giveTreat);
@@ -3121,6 +3190,23 @@ function wire() {
   on("petMore", () => { petPup(); });
   // sheets
   on("btnSave", saveForm);
+  // nobody should have to remember to press Save before sharing
+  let liveT = null;
+  const live = () => {
+    const g = id => { const el = $(id); return el ? el.value.trim() : ""; };
+    state.from = g("fFrom").slice(0, 18);
+    state.to = g("fTo").slice(0, 18);
+    state.wish = g("fWish").slice(0, 150);
+    saveState();
+    paintCopy(); paintWish();
+    try { history.replaceState(null, "", shareLink()); } catch (e) {}
+  };
+  ["fFrom", "fTo", "fWish"].forEach(id => {
+    const el = $(id);
+    if (!el) return;
+    el.addEventListener("input", () => { clearTimeout(liveT); liveT = setTimeout(live, 320); });
+    el.addEventListener("blur", () => { clearTimeout(liveT); live(); });
+  });
   on("btnMute", () => { stopMusic(); state.silent = true; saveState(); closeSheets(); toast("quiet mode"); });
   document.querySelectorAll("[data-close]").forEach(b => b.addEventListener("click", closeSheets));
   if ($("fWish")) $("fWish").addEventListener("input", e => {
@@ -3169,6 +3255,8 @@ function saveForm() {
     history.replaceState(null, "", shareLink());
   } catch (e) {}
   paintCopy();
+  wishI = 0;                                   // their wish is index 0 — show it
+  wishHold = clock + WISH_EVERY * 2.2;         // and keep it up for a few seconds
   paintWish();
   closeSheets();
   throwConfetti(90, W / 2, H * 0.3);
@@ -3216,5 +3304,5 @@ function saveForm() {
 })();
 </script>
 <script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"1954b47c125f43f8b4338b3c4f804e4f","spa":2}' crossorigin="anonymous"></script>
-<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a707dda0eaf5402f',t:'MTc5ODM2OTY4OQ=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a707dda0eaf5402f',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a708265fda0579ee',t:'MTc5ODM3MjY2OQ=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a708265fda0579ee',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
 </html>
