@@ -37,8 +37,12 @@
     touch-action:pan-y;
   }
   #scene{position:absolute; inset:0; width:100%; height:100%; display:block; z-index:0}
-  .aurora{position:absolute; inset:-10% -10% 40%; z-index:1; pointer-events:none; opacity:.55; filter:blur(34px)}
-  .aurora i{position:absolute; inset:0; display:block; mix-blend-mode:screen}
+  /* was: filter:blur(34px) + mix-blend-mode:screen — a full-screen blended layer
+     re-composited against a live canvas every frame. Soft gradients look the same
+     and cost nothing. */
+  .aurora{position:absolute; inset:-10% -10% 40%; z-index:1; pointer-events:none; opacity:.5;
+    contain:strict}
+  .aurora i{position:absolute; inset:0; display:block; will-change:transform}
   .aurora i:nth-child(1){background:radial-gradient(45% 40% at 22% 22%, #4ce0c0 0%, transparent 70%); animation:drift 19s ease-in-out infinite}
   .aurora i:nth-child(2){background:radial-gradient(50% 45% at 74% 30%, #8a5cff 0%, transparent 72%); animation:drift 23s ease-in-out infinite reverse}
   .aurora i:nth-child(3){background:radial-gradient(45% 35% at 50% 60%, #ff6fa8 0%, transparent 75%); animation:drift 27s ease-in-out infinite}
@@ -65,26 +69,28 @@
   }
   #scroll::-webkit-scrollbar{display:none}
   .sec{
-    min-height:100%; position:relative; display:flex; flex-direction:column;
-    padding:calc(var(--safeT) + 16px) 16px calc(var(--safeB) + 16px);
+    min-height:92%; position:relative; display:flex; flex-direction:column;
+    padding:calc(var(--safeT) + 12px) 16px calc(var(--safeB) + 12px);
     scroll-snap-align:start;
   }
-  .sec.tall{min-height:112%}
+  .sec.tall{min-height:100%}
+  .sec.tight{min-height:84%}
   .grow{flex:1 1 auto}
   .bottom{margin-top:auto}
 
   /* ---------------- type ---------------- */
-  .eyebrow{font-size:10.5px; letter-spacing:.34em; text-transform:uppercase; color:#d5c8ff; opacity:.95;
-    text-align:center; text-shadow:0 1px 10px rgba(8,4,20,.9), 0 0 20px rgba(8,4,20,.75)}
+  .eyebrow{font-size:10.5px; letter-spacing:.3em; text-transform:uppercase; color:#ded4ff;
+    text-align:center; display:block; width:fit-content; margin:0 auto; padding:5px 13px;
+    border-radius:999px; background:rgba(10,6,24,.46);
+    border:1px solid rgba(180,160,255,.18);
+    text-shadow:0 1px 8px rgba(8,4,20,.9)}
   h1{
     margin:6px 0 0; text-align:center; text-transform:uppercase; font-weight:900;
     font-size:clamp(38px, 15vw, 66px); line-height:.9; letter-spacing:-.02em;
     background:linear-gradient(180deg,#fff8ea 8%, #ffe0b8 38%, #ffb3d1 66%, #b79bff 100%);
     -webkit-background-clip:text; background-clip:text; color:transparent;
     filter:drop-shadow(0 6px 18px rgba(255,150,190,.35));
-    animation:bob 7s ease-in-out infinite;
   }
-  @keyframes bob{50%{transform:translateY(-6px)}}
   .yearline{
     margin-top:10px; display:flex; align-items:center; justify-content:center; gap:12px;
     font-size:clamp(26px, 9vw, 40px); font-weight:900; letter-spacing:.2em; color:#fff;
@@ -103,7 +109,22 @@
     background:linear-gradient(165deg, rgba(48,28,88,.78), rgba(20,11,42,.86));
     border:1px solid var(--line);
     box-shadow:0 22px 60px rgba(6,2,18,.6), 0 0 60px rgba(140,100,255,.14), inset 0 1px 0 rgba(255,255,255,.10);
-    backdrop-filter:blur(16px); -webkit-backdrop-filter:blur(16px);
+    /* no backdrop-filter: blurring a live canvas every frame is what made
+       phones stutter. A denser background reads the same and costs nothing. */
+    background-image:linear-gradient(165deg, rgba(52,31,95,.94), rgba(20,11,42,.97));
+    overflow:hidden;
+  }
+  /* --- snow on top of every card --- */
+  .card::after{
+    content:""; position:absolute; left:-2px; right:-2px; top:-1px; height:15px;
+    background:
+      radial-gradient(circle at 9px -2px, #f2f7ff 9px, transparent 9.6px) repeat-x 0 0/18px 15px,
+      linear-gradient(180deg, rgba(255,255,255,.20), rgba(255,255,255,0));
+    opacity:.9; pointer-events:none;
+  }
+  .card.frosted:before{
+    content:"❄"; position:absolute; right:12px; top:14px; font-size:13px; color:#dff0ff;
+    opacity:.55; text-shadow:0 0 10px rgba(180,220,255,.9); pointer-events:none;
   }
   .card .cta{font-size:9.5px; letter-spacing:.28em; text-transform:uppercase; color:var(--gold); opacity:.95}
 
@@ -135,27 +156,40 @@
   .cd{
     border-radius:16px; padding:9px 4px 7px; text-align:center;
     background:linear-gradient(180deg, rgba(255,255,255,.16), rgba(255,255,255,.05));
-    border:1px solid var(--line); backdrop-filter:blur(10px);
+    border:1px solid var(--line);
+    background-image:linear-gradient(180deg, rgba(46,28,84,.9), rgba(26,15,52,.88));
   }
   .cd b{display:block; font-size:clamp(20px, 6.6vw, 26px); font-weight:900; letter-spacing:.02em; font-variant-numeric:tabular-nums}
   .cd span{display:block; font-size:8.5px; letter-spacing:.18em; text-transform:uppercase; color:#c9bdf0; margin-top:1px}
 
   /* ---------------- reveal animation ---------------- */
-  .reveal{opacity:0; transform:translateY(30px) scale(.95); filter:blur(6px);
-    transition:opacity .65s ease, transform .75s cubic-bezier(.18,1.35,.3,1), filter .6s ease}
-  .reveal.in{opacity:1; transform:none; filter:none}
+  /* transform+opacity only — a blurred reveal forces a full repaint per frame */
+  .reveal{opacity:0; transform:translateY(30px) scale(.95);
+    transition:opacity .6s ease, transform .75s cubic-bezier(.18,1.35,.3,1);
+    will-change:opacity, transform}
+  .reveal.in{opacity:1; transform:none; will-change:auto}
   .pop{animation:pop .7s cubic-bezier(.18,1.4,.3,1) both}
   @keyframes pop{0%{transform:scale(.86); opacity:0} 60%{transform:scale(1.03)} 100%{transform:scale(1); opacity:1}}
 
   /* ---------------- flip deck ---------------- */
   .deck{
-    display:flex; gap:12px; overflow-x:auto; scroll-snap-type:x mandatory;
-    padding:8px 16px 14px; margin:0 -16px; scrollbar-width:none;
+    display:flex; gap:8px; overflow-x:auto; scroll-snap-type:x mandatory;
+    padding:10px 12px 8px; margin:0 -12px; scrollbar-width:none;
   }
   .deck::-webkit-scrollbar{display:none}
   .flip{
-    flex:0 0 76%; height:196px; scroll-snap-align:center; perspective:1100px; cursor:pointer;
+    flex:0 0 70%; height:180px; scroll-snap-align:center; perspective:1100px; cursor:pointer;
   }
+  /* snow piled on the flip cards too */
+  .flip .face::after{
+    content:""; position:absolute; left:0; right:0; top:0; height:13px;
+    background:radial-gradient(circle at 8px -3px, #eef6ff 8px, transparent 8.6px) repeat-x 0 0/16px 13px;
+    opacity:.85; pointer-events:none;
+  }
+  .flip .face .flake{position:absolute; color:#e6f2ff; opacity:.5; font-size:11px; text-shadow:0 0 8px rgba(170,215,255,.9)}
+  .flip .face .flake.a{right:12px; bottom:12px}
+  .flip .face .flake.b{right:30px; bottom:26px; font-size:8px; opacity:.35}
+  .flip .face.back{background-image:linear-gradient(165deg, rgba(96,52,140,.96), rgba(30,16,62,.97))}
   .flip .fi{
     position:relative; width:100%; height:100%; transform-style:preserve-3d;
     transition:transform .75s cubic-bezier(.3,1.35,.35,1);
@@ -194,7 +228,7 @@
     background:linear-gradient(180deg, rgba(34,20,62,.97), rgba(16,9,32,.99));
     border-radius:26px 26px 0 0; border-top:1px solid var(--line);
     padding:16px 16px calc(18px + var(--safeB));
-    box-shadow:0 -30px 70px rgba(0,0,0,.6); backdrop-filter:blur(20px);
+    box-shadow:0 -30px 70px rgba(0,0,0,.6);
   }
   .sheet.on{transform:none}
   .sheet h3{margin:0 0 12px; font-size:14px; letter-spacing:.05em}
@@ -234,7 +268,7 @@
     max-width:64%; padding:6px 11px; border-radius:999px; font-size:10.5px; line-height:1.35;
     text-align:center; color:#ffe8c8; background:rgba(255,170,90,.12);
     border:1px solid rgba(255,205,150,.35); text-shadow:0 0 12px rgba(255,170,80,.9);
-    white-space:nowrap; overflow:hidden; text-overflow:ellipsis; backdrop-filter:blur(3px);
+    white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
   }
 
   /* ---------------- splash ---------------- */
@@ -254,7 +288,7 @@
   #splash .sent{font-size:15px; color:#e9ddff; margin-top:6px; letter-spacing:.02em}
   #splash .gift{
     position:relative; font-size:66px; margin:22px 0 6px; line-height:1;
-    animation:giftbob 2.6s ease-in-out infinite; filter:drop-shadow(0 16px 38px rgba(255,150,190,.4));
+    animation:giftbob 2.6s ease-in-out infinite; text-shadow:0 16px 34px rgba(255,150,190,.45);
   }
   @keyframes giftbob{50%{transform:translateY(-10px) rotate(-2.5deg)}}
   #splash .gift:before{
@@ -321,7 +355,7 @@
     </section>
 
     <!-- 2. wish cards ------------------------------------------------------ -->
-    <section class="sec" id="s-wish" data-stage="1">
+    <section class="sec tight" id="s-wish" data-stage="1">
       <div class="grow"></div>
       <div class="reveal">
         <div class="eyebrow">six little cards</div>
@@ -332,9 +366,9 @@
     </section>
 
     <!-- 3. celebration ----------------------------------------------------- -->
-    <section class="sec" id="s-party" data-stage="2">
+    <section class="sec tight" id="s-party" data-stage="2">
       <div class="grow"></div>
-      <div class="card reveal">
+      <div class="card reveal frosted">
         <div class="cta">the sky is yours</div>
         <p class="lead" style="text-align:left;margin:8px 0 14px">
           Light a firecracker that writes <b id="crackerName">your name</b> across the sky,
@@ -350,7 +384,7 @@
     </section>
 
     <!-- 4. the pup --------------------------------------------------------- -->
-    <section class="sec" id="s-pup" data-stage="3">
+    <section class="sec tight" id="s-pup" data-stage="3">
       <div class="grow"></div>
       <div class="card reveal">
         <div class="cta">resident good boy</div>
@@ -656,9 +690,18 @@ const ctx = cvs.getContext("2d", { alpha: true });
 let W = 1, H = 1, DPR = 1;
 const quality = { level: 2, fpsAcc: 0, fpsN: 0, lastChange: 0 };
 
+/* the 3D backdrop is soft & dreamy — rendering it below device pixel ratio is
+   invisible but saves a huge amount of fill rate on phones */
+function renderScale() {
+  return quality.level >= 2 ? 1.0 : quality.level === 1 ? 0.86 : 0.74;
+}
+function baseDPR() {
+  const cap = window.innerWidth < 480 ? 1.6 : 1.8;
+  return Math.min(window.devicePixelRatio || 1, cap);
+}
 function resize() {
   const r = app.getBoundingClientRect();
-  DPR = Math.min(window.devicePixelRatio || 1, window.innerWidth < 480 ? 1.8 : 2);
+  DPR = baseDPR() * renderScale();
   W = Math.max(1, Math.round(r.width));
   H = Math.max(1, Math.round(r.height));
   cvs.width = Math.round(W * DPR);
@@ -669,6 +712,16 @@ function resize() {
   buildSky();
   buildSnow();
   buildOverlays();
+  rebuildGrads();
+}
+/* re-scale the backing buffer only (no scene rebuild) when quality steps */
+function applyRenderScale() {
+  const d = baseDPR() * renderScale();
+  if (Math.abs(d - DPR) < 0.01) return;
+  DPR = d;
+  cvs.width = Math.round(W * DPR);
+  cvs.height = Math.round(H * DPR);
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
 }
 
 /* ------------------------------ the camera -------------------------- */
@@ -723,7 +776,7 @@ const MOON_I = 1.05;
 const POINT_LIGHTS = [
   { p: [-1.6, 3.4, -3.4], c: [255, 176,  96], i: 2.60, r: 9.0 },  // tree glow
   { p: [-3.2, 1.4,  1.7], c: [255, 214, 164], i: 1.15, r: 6.5 },  // snow lantern
-  { p: [ 2.4, 1.7,  3.4], c: [255, 206, 158], i: 1.55, r: 7.5 },  // warm bounce off the snow
+  { p: [ 3.7, 2.1,  4.7], c: [255, 206, 158], i: 1.15, r: 7.0 },  // warm bounce off the snow
 ];
 
 const shadeCache = new Map();
@@ -795,6 +848,15 @@ function tintedGlow(col) {
   return c;
 }
 
+/* same as blob() but assumes the context is ALREADY in "lighter" mode —
+   avoids two state changes per particle in the hot particle loops */
+function blobFast(x, y, r, col, a) {
+  if (r <= 0.3 || a <= 0.005) return;
+  if (x + r < 0 || y + r < 0 || x - r > W || y - r > H) return;
+  ctx.globalAlpha = a > 1 ? 1 : a;
+  ctx.drawImage(tintedGlow(col), x - r, y - r, r * 2, r * 2);
+}
+
 function blob(x, y, r, col, a) {
   if (r <= 0.3 || a <= 0.005) return;
   if (x + r < 0 || y + r < 0 || x - r > W || y - r > H) return;
@@ -835,22 +897,10 @@ function horizonY(cf) {
 }
 
 function drawSky(t, parallax) {
-  // gradient dome
-  const g = ctx.createLinearGradient(0, 0, 0, H * 0.86);
-  g.addColorStop(0, "#080512");
-  g.addColorStop(0.34, "#150e2c");
-  g.addColorStop(0.62, "#241443");
-  g.addColorStop(0.84, "#3a2159");
-  g.addColorStop(1, "#4b2b62");
-  ctx.fillStyle = g;
+  // gradient dome (cached)
+  ctx.fillStyle = gradSky;
   ctx.fillRect(0, 0, W, H);
-
-  // faint milky band
-  const mw = ctx.createLinearGradient(0, H * 0.05, W, H * 0.42);
-  mw.addColorStop(0, "rgba(120,140,220,0)");
-  mw.addColorStop(0.45, "rgba(150,160,235,.07)");
-  mw.addColorStop(1, "rgba(120,140,220,0)");
-  ctx.fillStyle = mw;
+  ctx.fillStyle = gradMilky;
   ctx.fillRect(0, 0, W, H * 0.6);
 
   // stars
@@ -890,11 +940,7 @@ function drawSky(t, parallax) {
   const mr = Math.min(W, H) * 0.036;
   blob(mx, my, mr * 9, [150, 176, 255], 0.16);
   blob(mx, my, mr * 3.2, [255, 248, 226], 0.3);
-  const mgr = ctx.createRadialGradient(mx - mr * 0.3, my - mr * 0.35, mr * 0.1, mx, my, mr);
-  mgr.addColorStop(0, "#fffdf6");
-  mgr.addColorStop(0.7, "#f3eeda");
-  mgr.addColorStop(1, "#ded7c2");
-  ctx.fillStyle = mgr;
+  ctx.fillStyle = gradMoon;
   ctx.beginPath();
   ctx.arc(mx, my, mr, 0, TAU);
   ctx.fill();
@@ -924,25 +970,70 @@ function drawSky(t, parallax) {
   }
 }
 
+/* -------- cached gradients: creating these every frame is expensive ---- */
+let gradSky = null, gradMilky = null, gradMoon = null;
+let gradGnd = null, gradGndKey = -1, gradHz = null, gradHzKey = -1;
+let shadowSprite = null;
+
+function rebuildGrads() {
+  gradSky = ctx.createLinearGradient(0, 0, 0, H * 0.86);
+  gradSky.addColorStop(0, "#080512");
+  gradSky.addColorStop(0.34, "#150e2c");
+  gradSky.addColorStop(0.62, "#241443");
+  gradSky.addColorStop(0.84, "#3a2159");
+  gradSky.addColorStop(1, "#4b2b62");
+
+  gradMilky = ctx.createLinearGradient(0, H * 0.05, W, H * 0.42);
+  gradMilky.addColorStop(0, "rgba(120,140,220,0)");
+  gradMilky.addColorStop(0.45, "rgba(150,160,235,.07)");
+  gradMilky.addColorStop(1, "rgba(120,140,220,0)");
+
+  const mr = Math.min(W, H) * 0.036;
+  gradMoon = ctx.createRadialGradient(W * 0.76 - mr * 0.3, H * 0.13 - mr * 0.35, mr * 0.1, W * 0.76, H * 0.13, mr);
+  gradMoon.addColorStop(0, "#fffdf6");
+  gradMoon.addColorStop(0.7, "#f3eeda");
+  gradMoon.addColorStop(1, "#ded7c2");
+
+  gradGnd = null; gradGndKey = -1; gradHz = null; gradHzKey = -1;
+}
+function getShadowSprite() {
+  if (shadowSprite) return shadowSprite;
+  const c = document.createElement("canvas");
+  c.width = c.height = 64;
+  const g = c.getContext("2d");
+  const rg = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  rg.addColorStop(0, "rgba(18,16,44,.58)");
+  rg.addColorStop(0.55, "rgba(20,18,48,.32)");
+  rg.addColorStop(1, "rgba(20,18,48,0)");
+  g.fillStyle = rg;
+  g.beginPath(); g.arc(32, 32, 32, 0, TAU); g.fill();
+  shadowSprite = c;
+  return c;
+}
+
 /* --------------------------- the snow field ------------------------- */
 const shadows = [];
 function drawGroundPlane(cf) {
   const hy = horizonY(cf);
-  const g = ctx.createLinearGradient(0, hy, 0, Math.max(H, hy + 40));
-  g.addColorStop(0.00, "#8fa4d4");
-  g.addColorStop(0.10, "#7b8fc6");
-  g.addColorStop(0.30, "#5b6da6");
-  g.addColorStop(0.62, "#414f88");
-  g.addColorStop(1.00, "#2b3364");
-  ctx.fillStyle = g;
+  const k = Math.round(hy / 6) * 6;
+  if (!gradGnd || gradGndKey !== k) {
+    gradGndKey = k;
+    const g = ctx.createLinearGradient(0, k, 0, Math.max(H, k + 40));
+    g.addColorStop(0.00, "#8fa4d4");
+    g.addColorStop(0.10, "#7b8fc6");
+    g.addColorStop(0.30, "#5b6da6");
+    g.addColorStop(0.62, "#414f88");
+    g.addColorStop(1.00, "#2b3364");
+    gradGnd = g;
+    const hz = ctx.createLinearGradient(0, k - H * 0.09, 0, k + H * 0.09);
+    hz.addColorStop(0, "rgba(120,128,190,0)");
+    hz.addColorStop(0.5, "rgba(168,170,215,.26)");
+    hz.addColorStop(1, "rgba(110,118,180,0)");
+    gradHz = hz;
+  }
+  ctx.fillStyle = gradGnd;
   ctx.fillRect(0, Math.min(hy, H + 2), W, H - hy + 4);
-
-  // horizon haze
-  const hz = ctx.createLinearGradient(0, hy - H * 0.09, 0, hy + H * 0.09);
-  hz.addColorStop(0, "rgba(120,128,190,0)");
-  hz.addColorStop(0.5, "rgba(168,170,215,.26)");
-  hz.addColorStop(1, "rgba(110,118,180,0)");
-  ctx.fillStyle = hz;
+  ctx.fillStyle = gradHz;
   ctx.fillRect(0, hy - H * 0.09, W, H * 0.18);
 
   // soft contact shadows, painted before the solid pass
@@ -951,18 +1042,11 @@ function drawGroundPlane(cf) {
     if (!p) continue;
     const r = (sh[2] / p[2]) * cf.focal;
     if (r < 1) continue;
-    const sg = ctx.createRadialGradient(p[0], p[1], 0, p[0], p[1], r);
-    sg.addColorStop(0, "rgba(18,16,44,.52)");
-    sg.addColorStop(0.55, "rgba(20,18,48,.30)");
-    sg.addColorStop(1, "rgba(20,18,48,0)");
+    if (p[0] + r < 0 || p[1] + r < 0 || p[0] - r > W || p[1] - r > H) continue;
     ctx.save();
     ctx.translate(p[0], p[1]);
     ctx.scale(1, 0.42);
-    ctx.translate(-p[0], -p[1]);
-    ctx.fillStyle = sg;
-    ctx.beginPath();
-    ctx.arc(p[0], p[1], r, 0, TAU);
-    ctx.fill();
+    ctx.drawImage(getShadowSprite(), -r, -r, r * 2, r * 2);
     ctx.restore();
   }
 
@@ -1003,7 +1087,7 @@ function drawGroundPlane(cf) {
 const pool = [];
 let poolN = 0;
 function nextFace() {
-  if (!pool[poolN]) pool[poolN] = { z: 0, x1: 0, y1: 0, x2: 0, y2: 0, x3: 0, y3: 0, col: null, glow: 0 };
+  if (!pool[poolN]) pool[poolN] = { z: 0, x1: 0, y1: 0, x2: 0, y2: 0, x3: 0, y3: 0, col: null, glow: 0, area: 0 };
   return pool[poolN++];
 }
 
@@ -1035,11 +1119,43 @@ function drawScene(t, cf) {
     }
     const AX = obj._px, AY = obj._py, AZ = obj._pz;
     const WX = obj._wx, WY = obj._wy, WZ = obj._wz;
+
+    // cheap bounding-sphere reject before touching any vertex
+    if (obj.mesh.rad === undefined) {
+      let rr2 = 0;
+      for (let i = 0; i < nv; i++) {
+        const v = vs[i], d = v[0] * v[0] + v[1] * v[1] + v[2] * v[2];
+        if (d > rr2) rr2 = d;
+      }
+      obj.mesh.rad = Math.sqrt(rr2);
+    }
+    {
+      const bcx = world[12], bcy = world[13], bcz = world[14];
+      const bvx = bcx - eye[0], bvy = bcy - eye[1], bvz = bcz - eye[2];
+      const bd = -(bvx * cf.dir[0] + bvy * cf.dir[1] + bvz * cf.dir[2]);
+      const rad = obj.mesh.rad * Math.max(Math.abs(world[0]), Math.abs(world[5]), Math.abs(world[10])) + 0.35;
+      if (bd < -rad) continue;
+      const bx2 = bvx * cf.right[0] + bvy * cf.right[1] + bvz * cf.right[2];
+      const by2 = bvx * cf.up[0] + bvy * cf.up[1] + bvz * cf.up[2];
+      const depthC = bd < 0.5 ? 0.5 : bd;
+      const rpx = cf.focal * rad / depthC;
+      const sx = cf.cx + cf.focal * bx2 / depthC, sy = cf.cy - cf.focal * by2 / depthC;
+      if (sx + rpx < -8 || sx - rpx > W + 8 || sy + rpx < -8 || sy - rpx > H + 8) continue;
+    }
+
+    const m0 = world[0], m1 = world[1], m2 = world[2];
+    const m4 = world[4], m5 = world[5], m6 = world[6];
+    const m8 = world[8], m9 = world[9], m10 = world[10];
+    const m12 = world[12], m13 = world[13], m14 = world[14];
     let anyVis = false;
     for (let i = 0; i < nv; i++) {
-      const w = xform(world, vs[i]);
-      WX[i] = w[0]; WY[i] = w[1]; WZ[i] = w[2];
-      const vx = w[0] - eye[0], vy = w[1] - eye[1], vz = w[2] - eye[2];
+      const vp = vs[i];
+      const vpx = vp[0], vpy = vp[1], vpz = vp[2];
+      const wx = m0 * vpx + m4 * vpy + m8 * vpz + m12;
+      const wy = m1 * vpx + m5 * vpy + m9 * vpz + m13;
+      const wz = m2 * vpx + m6 * vpy + m10 * vpz + m14;
+      WX[i] = wx; WY[i] = wy; WZ[i] = wz;
+      const vx = wx - eye[0], vy = wy - eye[1], vz = wz - eye[2];
       const depth = -(vx * cf.dir[0] + vy * cf.dir[1] + vz * cf.dir[2]);
       if (depth < 0.45) { AZ[i] = -1; continue; }
       anyVis = true;
@@ -1065,7 +1181,7 @@ function drawScene(t, cf) {
       let nx = e1y * e2z - e1z * e2y;
       let ny = e1z * e2x - e1x * e2z;
       let nz = e1x * e2y - e1y * e2x;
-      const nl = Math.hypot(nx, ny, nz) || 1;
+      const nl = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1;
       nx /= nl; ny /= nl; nz /= nl;
 
       const depth = (AZ[a] + AZ[b] + AZ[c]) / 3;
@@ -1111,7 +1227,7 @@ function drawScene(t, cf) {
 
         // view vector for fill + rim
         const vdx = mx - eye[0], vdy = my - eye[1], vdz = mz - eye[2];
-        const vl = Math.hypot(vdx, vdy, vdz) || 1;
+        const vl = Math.sqrt(vdx * vdx + vdy * vdy + vdz * vdz) || 1;
         const ndv = (nx * vdx + ny * vdy + nz * vdz) / vl;
         // soft fill from the viewer side (like a bounce card)
         const fill = ndv < 0 ? -ndv * 0.60 : 0;
@@ -1137,6 +1253,7 @@ function drawScene(t, cf) {
       const face = nextFace();
       face.x1 = ax; face.y1 = ay; face.x2 = bx; face.y2 = by; face.x3 = cx2; face.y3 = cy2;
       face.z = depth;
+      face.area = Math.abs((bx - ax) * (cy2 - ay) - (cx2 - ax) * (by - ay)) * 0.5;
       face.col = shadeRGB(rr, gg2, bb);
       face.glow = obj.glow ? 1 : 0;
     }
@@ -1157,14 +1274,16 @@ function drawScene(t, cf) {
       continue;
     }
     ctx.beginPath();
-    let j = i;
+    let j = i, seamy = false;
     while (j < n && list[j].col === col && !list[j].glow) {
       const f = list[j++];
+      if (f.area > 26) seamy = true;      // tiny faces don't show seams — skip their stroke
       ctx.moveTo(f.x1, f.y1); ctx.lineTo(f.x2, f.y2); ctx.lineTo(f.x3, f.y3);
       ctx.closePath();
     }
-    ctx.fillStyle = col; ctx.strokeStyle = col; ctx.lineWidth = 1;
-    ctx.fill(); ctx.stroke();
+    ctx.fillStyle = col;
+    if (seamy) { ctx.strokeStyle = col; ctx.lineWidth = 1; ctx.fill(); ctx.stroke(); }
+    else ctx.fill();
     i = j;
   }
 }
@@ -1225,7 +1344,7 @@ function buildOverlays() {
 
 /* ============================== THE PUP ============================= */
 const dog = {
-  pos: [0.8, 0, 2.55], scale: 1.06,
+  pos: [0.8, 0, 2.55], scale: 0.86,
   blink: false, tilt: 0, look: 0, excited: 0, spin: 0,
   parts: [], rootMat: null,
 };
@@ -1234,69 +1353,66 @@ function buildDog() {
   const P = dog.parts;
   const push = (m, local, opts = {}) => P.push({ m, local, ...opts });
 
+  /* ---- puppy proportions: small body, big round head, stubby legs ---- */
   // body + chest
-  push(sphere(1, 10, 7, COL.fur), trs(0, 1.06, -0.05, 0, 0, 0, 1.0, 1.02, 0.92));
-  push(sphere(0.72, 10, 6, COL.cream), trs(0, 0.98, 0.42, 0, 0, 0, 0.92, 0.95, 0.62));
+  push(sphere(0.74, 8, 6, COL.fur), trs(0, 0.72, -0.04, 0, 0, 0, 1.02, 0.92, 0.94));
+  push(sphere(0.56, 7, 5, COL.cream), trs(0, 0.68, 0.36, 0, 0, 0, 0.94, 0.92, 0.66));
   // haunches
-  push(sphere(0.53, 9, 6, COL.furDark), trs(-0.62, 0.56, -0.34, 0, 0, 0, 1, 0.92, 1.1));
-  push(sphere(0.53, 9, 6, COL.furDark), trs(0.62, 0.56, -0.34, 0, 0, 0, 1, 0.92, 1.1));
-  // legs & paws
-  for (const s of [-1, 1]) {
-    push(cyl(0.21, 0.19, 0.62, 8, COL.fur), trs(s * 0.42, 0.06, 0.42, 0, 0, 0));
-    push(sphere(0.26, 8, 5, COL.cream), trs(s * 0.42, 0.12, 0.5, 0, 0, 0, 1, 0.62, 1.1));
+  push(sphere(0.4, 6, 4, COL.furDark), trs(-0.5, 0.42, -0.24, 0, 0, 0, 1, 0.92, 1.1));
+  push(sphere(0.4, 6, 4, COL.furDark), trs(0.5, 0.42, -0.24, 0, 0, 0, 1, 0.92, 1.1));
+  // stubby legs & big puppy paws
+  for (const sx of [-1, 1]) {
+    push(cyl(0.18, 0.16, 0.34, 6, COL.fur), trs(sx * 0.34, 0.0, 0.34, 0, 0, 0));
+    push(sphere(0.22, 6, 4, COL.cream), trs(sx * 0.34, 0.06, 0.42, 0, 0, 0, 1, 0.66, 1.12));
   }
 
-  // head group: bobs, tilts, looks around
+  // head group: bobs, tilts, looks around — scaled up for puppy cuteness
   const headLocal = t => {
     const tilt = Math.sin(t * 0.7) * 0.06 + dog.tilt * 0.5;
     const bob = Math.sin(t * 1.5) * 0.03;
-    return trs(0, 2.12 + bob, 0.16, 0, dog.look * 0.26, tilt);
+    return trs(0, 1.5 + bob, 0.1, 0, dog.look * 0.26, tilt, 1.14, 1.14, 1.14);
   };
-  push(sphere(0.88, 12, 9, COL.fur), headLocal);
+  push(sphere(0.88, 10, 7, COL.fur), headLocal);
   // muzzle
-  push(sphere(0.46, 10, 7, COL.cream), t => mul(headLocal(t), trs(0, -0.22, 0.62, 0, 0, 0, 1.08, 0.86, 1.0)));
+  push(sphere(0.4, 8, 6, COL.cream), t => mul(headLocal(t), trs(0, -0.28, 0.64, 0, 0, 0, 1.0, 0.8, 1.0)));
   // nose
-  push(sphere(0.145, 8, 5, COL.nose), t => mul(headLocal(t), trs(0, -0.15, 1.01, 0, 0, 0, 1.25, 0.82, 0.85)));
+  push(sphere(0.128, 6, 4, COL.nose), t => mul(headLocal(t), trs(0, -0.2, 0.96, 0, 0, 0, 1.15, 0.9, 0.8)));
   // smile
-  for (let i = -3; i <= 3; i++) {
+  for (let i = -2; i <= 2; i++) {
     const a = Math.abs(i);
-    push(sphere(0.034, 5, 3, COL.nose),
-      t => mul(headLocal(t), trs(i * 0.072, -0.44 + a * 0.019, 0.95 - a * 0.026, 0, 0, 0)), { detail: true });
+    push(sphere(0.03, 4, 3, COL.nose),
+      t => mul(headLocal(t), trs(i * 0.075, -0.5 + a * 0.02, 0.9 - a * 0.03, 0, 0, 0)), { detail: true });
   }
   // tongue
-  push(sphere(0.075, 6, 4, COL.pink),
-    t => mul(headLocal(t), trs(0, -0.52, 0.92, 0.5, 0, 0, 1, 0.75, 0.55)), { detail: true });
-  // eyes
-  for (const s of [-1, 1]) {
-    push(sphere(0.178, 9, 7, COL.eye), t =>
-      mul(headLocal(t), trs(s * 0.295, 0.115, 0.815, 0, 0, 0, 1, dog.blink ? 0.09 : 1, 1)));
-    push(sphere(0.062, 7, 5, COL.white), t =>
-      mul(headLocal(t), trs(s * 0.265 + 0.012, 0.195, 0.885, 0, 0, 0, 1, dog.blink ? 0.07 : 1, 1)), { detail: true });
-    push(sphere(0.03, 5, 4, COL.white), t =>
-      mul(headLocal(t), trs(s * 0.355, 0.075, 0.885, 0, 0, 0, 1, dog.blink ? 0.07 : 1, 1)), { detail: true });
+  push(sphere(0.062, 5, 4, COL.pink),
+    t => mul(headLocal(t), trs(0, -0.58, 0.86, 0.5, 0, 0, 1, 0.75, 0.55)), { detail: true });
+  // eyes — big, round, glossy
+  for (const sx of [-1, 1]) {
+    push(sphere(0.148, 8, 6, COL.eye), t =>
+      mul(headLocal(t), trs(sx * 0.33, 0.1, 0.795, 0, 0, 0, 1, dog.blink ? 0.09 : 1, 1)));
+    // placed half-outside the eyeball so they read as glossy catchlights
+    push(sphere(0.05, 5, 4, COL.white), t =>
+      mul(headLocal(t), trs(sx * 0.357, 0.162, 0.927, 0, 0, 0, 1, dog.blink ? 0.07 : 1, 1)));
+    push(sphere(0.026, 4, 3, COL.white), t =>
+      mul(headLocal(t), trs(sx * 0.374, 0.078, 0.934, 0, 0, 0, 1, dog.blink ? 0.07 : 1, 1)), { detail: true });
   }
   // floppy ears
-  for (const s of [-1, 1]) {
-    push(sphere(1, 9, 6, COL.ear), t =>
-      mul(headLocal(t), trs(s * 0.78, -0.02, -0.02, 0.12, 0, s * (0.34 + Math.sin(t * 2.2 + s) * 0.05),
+  for (const sx of [-1, 1]) {
+    push(sphere(1, 7, 5, COL.ear), t =>
+      mul(headLocal(t), trs(sx * 0.78, -0.02, -0.02, 0.12, 0, sx * (0.34 + Math.sin(t * 2.2 + sx) * 0.05),
                            0.34, 0.62, 0.24)));
   }
-  // soft fur patches above the eyes (not eyebrows — he is a happy dog)
-  for (const s of [-1, 1]) {
-    push(sphere(1, 6, 4, COL.fur), t =>
-      mul(headLocal(t), trs(s * 0.32, 0.34, 0.62, 0.3, 0, s * -0.10, 0.24, 0.14, 0.12)), { detail: true });
-  }
   // collar + tag
-  push(cyl(0.62, 0.6, 0.16, 14, COL.collar, mesh(), false), trs(0, 1.55, 0.12, 0, 0, 0));
-  push(sphere(0.1, 6, 4, COL.gold), trs(0, 1.44, 0.68, 0, 0, 0, 1, 1.2, 0.6));
-  // party hat
-  push(cone(0.42, 0.78, 12, COL.collar), t => mul(headLocal(t), trs(0, 0.62, 0.02, -0.16, 0.4, 0.08)));
-  push(cyl(0.44, 0.42, 0.07, 12, COL.gold, mesh(), false), t => mul(headLocal(t), trs(0, 0.6, 0.02, -0.16, 0.4, 0.08)));
-  push(sphere(0.13, 6, 4, COL.white), t => mul(headLocal(t), trs(0.06, 1.42, -0.06, 0, 0, 0)));
+  push(cyl(0.48, 0.46, 0.13, 10, COL.collar, mesh(), false), trs(0, 1.16, 0.12, 0, 0, 0));
+  push(sphere(0.09, 5, 4, COL.gold), trs(0, 1.06, 0.56, 0, 0, 0, 1, 1.2, 0.6));
+  // party hat (scaled with the head)
+  push(cone(0.34, 0.62, 10, COL.collar), t => mul(headLocal(t), trs(0, 0.56, 0.02, -0.16, 0.4, 0.08)));
+  push(cyl(0.36, 0.34, 0.06, 10, COL.gold, mesh(), false), t => mul(headLocal(t), trs(0, 0.54, 0.02, -0.16, 0.4, 0.08)));
+  push(sphere(0.11, 5, 4, COL.white), t => mul(headLocal(t), trs(0.06, 1.28, -0.06, 0, 0, 0)));
   // tail
-  push(cyl(0.14, 0.045, 0.72, 7, COL.furDark), t => {
+  push(cyl(0.12, 0.04, 0.6, 6, COL.furDark), t => {
     const wag = Math.sin(t * (dog.excited > 0 ? 13 : 5.2)) * (dog.excited > 0 ? 0.62 : 0.34);
-    return trs(0.1, 1.22, -0.88, -0.7 + Math.sin(t * 5) * 0.08, wag, wag * 0.4);
+    return trs(0.08, 0.86, -0.78, -0.7 + Math.sin(t * 5) * 0.08, wag, wag * 0.4);
   });
 
   const rootMat = t => {
@@ -1353,7 +1469,7 @@ function buildTree(x, z, s = 1) {
     const rad = Math.max(0.16, (1.78 - (h - 1.05) * 0.345)) * 0.92;
     const th = i * 2.399;
     const r = 0.13 + (i % 3) * 0.022;
-    addObject(sphere(r, 8, 6, bcols[i % bcols.length]),
+    addObject(sphere(r, 6, 4, bcols[i % bcols.length]),
       mul(g, trs(Math.cos(th) * rad, h, Math.sin(th) * rad, 0, 0, 0)), { detail: true });
   }
   // fairy lights (glow points)
@@ -1407,12 +1523,12 @@ function buildGifts(x, z) {
 /* ============================= SNOWMAN ============================== */
 function buildSnowman(x, z, sc = 1) {
   const g = trs(x, 0, z, 0, -0.42, 0, sc, sc, sc);
-  addObject(sphere(0.72, 12, 8, COL.snow), mul(g, trs(0, 0.62, 0, 0, 0, 0, 1, 0.92, 1)));
-  addObject(sphere(0.52, 12, 8, COL.snow), mul(g, trs(0, 1.5, 0, 0, 0, 0, 1, 0.95, 1)));
-  addObject(sphere(0.38, 12, 8, COL.snow), mul(g, trs(0, 2.15, 0, 0, 0, 0, 1, 0.95, 1)));
+  addObject(sphere(0.72, 9, 6, COL.snow), mul(g, trs(0, 0.62, 0, 0, 0, 0, 1, 0.92, 1)));
+  addObject(sphere(0.52, 9, 6, COL.snow), mul(g, trs(0, 1.5, 0, 0, 0, 0, 1, 0.95, 1)));
+  addObject(sphere(0.38, 9, 6, COL.snow), mul(g, trs(0, 2.15, 0, 0, 0, 0, 1, 0.95, 1)));
   addObject(cone(0.09, 0.34, 7, COL.carrot), mul(g, trs(0, 2.13, 0.33, Math.PI / 2, 0, 0)));
   for (const s of [-1, 1]) {
-    addObject(sphere(0.05, 5, 4, COL.coal), mul(g, trs(s * 0.14, 2.24, 0.31, 0, 0, 0)), { detail: true });
+    addObject(sphere(0.05, 5, 4, COL.coal), mul(g, trs(s * 0.14, 2.24, 0.31, 0, 0, 0)));
   }
   for (let i = 0; i < 3; i++) {
     addObject(sphere(0.05, 5, 4, COL.coal), mul(g, trs(0, 1.34 + i * 0.2, 0.5, 0, 0, 0)), { detail: true });
@@ -1442,7 +1558,7 @@ function buildReindeer(x, z, sc = 1) {
   const g = trs(x, 0, z, 0, -0.5, 0, sc, sc, sc);
   const FAR = { far: true };
   const fur = [140, 96, 62], dark = [104, 68, 44], belly = [206, 176, 140];
-  addObject(sphere(0.62, 12, 8, fur), mul(g, trs(0, 1.28, 0, 0, 0, 0, 1.35, 0.92, 0.86)), { far: true });
+  addObject(sphere(0.62, 8, 6, fur), mul(g, trs(0, 1.28, 0, 0, 0, 0, 1.35, 0.92, 0.86)), { far: true });
   addObject(sphere(0.42, 10, 7, belly), mul(g, trs(0, 1.06, 0.1, 0, 0, 0, 1.2, 0.6, 0.75)));
   // legs
   for (const [dx, dz] of [[-0.42, 0.24], [0.42, 0.24], [-0.42, -0.24], [0.42, -0.24]]) {
@@ -1464,6 +1580,109 @@ function buildReindeer(x, z, sc = 1) {
   shadows.push([x, z, 1.1]);
 }
 
+/* ======================= MORE CHRISTMAS PROPS ======================= */
+/* every one of these is low-poly and most are marked far:true so weak phones
+   drop them automatically while good phones get the full festive clutter */
+
+function buildGingerbread(x, z, sc = 1) {
+  const g = trs(x, 0, z, 0, 0.5, 0, sc, sc, sc);
+  const F = { far: true };
+  const dough = [176, 122, 78], icing = [250, 244, 236];
+  addObject(box(1.05, 0.8, 0.9, dough), mul(g, trs(0, 0.4, 0, 0, 0, 0)), F);
+  // roof
+  addObject(box(1.2, 0.13, 1.05, icing), mul(g, trs(0, 0.86, 0, 0.16, 0, 0)), F);
+  addObject(box(0.95, 0.12, 0.85, icing), mul(g, trs(0, 0.99, -0.16, 0.3, 0, 0.0)), F);
+  // door + windows
+  addObject(box(0.28, 0.42, 0.06, [120, 74, 44]), mul(g, trs(0, 0.21, 0.46, 0, 0, 0)), F);
+  for (const sx of [-1, 1]) {
+    addObject(box(0.22, 0.2, 0.05, COL.gold), mul(g, trs(sx * 0.34, 0.52, 0.46, 0, 0, 0)), F);
+  }
+  // candy dots along the roof
+  for (let i = -2; i <= 2; i++) {
+    addObject(sphere(0.055, 5, 3, i % 2 ? COL.berry : COL.white), mul(g, trs(i * 0.22, 0.94, 0.42, 0, 0, 0)), F);
+  }
+  shadows.push([x, z, 1.2]);
+}
+
+function buildCandyCane(x, z, sc = 1) {
+  const g = trs(x, 0, z, 0, 0.3, 0, sc, sc, sc);
+  const F = { far: true };
+  addObject(cyl(0.05, 0.05, 0.95, 6, COL.white), mul(g, trs(0, 0.47, 0, 0, 0, 0)), F);
+  addObject(cyl(0.05, 0.05, 0.22, 6, COL.collar), mul(g, trs(0, 0.72, 0, 0, 0, 0)), F);
+  addObject(sphere(0.13, 5, 4, COL.white), mul(g, trs(0.09, 0.95, 0, 0, 0, 0)), F);
+  shadows.push([x, z, 0.5]);
+}
+
+function buildStockingPile(x, z, sc = 1) {
+  const g = trs(x, 0, z, 0, -0.35, 0, sc, sc, sc);
+  const F = { far: true };
+  addObject(box(1.0, 0.34, 0.6, [150, 96, 60]), mul(g, trs(0, 0.17, 0, 0, 0, 0)), F);
+  for (const [dx, col] of [[-0.22, COL.collar], [0.2, COL.green3]]) {
+    addObject(box(0.2, 0.3, 0.16, col), mul(g, trs(dx, 0.44, 0, 0, 0.2, 0.06)), F);
+    addObject(sphere(0.13, 5, 4, col), mul(g, trs(dx + 0.09, 0.5, 0.02, 0, 0, 0.5)), F);
+    addObject(box(0.22, 0.08, 0.18, COL.white), mul(g, trs(dx, 0.3, 0, 0, 0.2, 0)), F);
+  }
+  shadows.push([x, z, 0.9]);
+}
+
+function buildSled(x, z, sc = 1) {
+  const g = trs(x, 0, z, 0, -0.9, 0, sc, sc, sc);
+  const F = { far: true };
+  addObject(box(1.0, 0.08, 0.42, COL.wood), mul(g, trs(0, 0.24, 0, 0, 0, 0)), F);
+  addObject(box(0.9, 0.06, 0.08, COL.ribbon), mul(g, trs(0, 0.3, 0.16, 0, 0, 0)), F);
+  for (const sx of [-1, 1]) {
+    addObject(box(0.86, 0.05, 0.05, COL.metal), mul(g, trs(0, 0.06, sx * 0.18, 0, 0, 0)), F);
+    addObject(cyl(0.03, 0.03, 0.2, 5, COL.metal), mul(g, trs(-0.4, 0.15, sx * 0.18, 0, 0, 0)), F);
+  }
+  shadows.push([x, z, 0.8]);
+}
+
+function buildRocks(x, z, sc = 1) {
+  const g = trs(x, 0, z, 0, 0, 0, sc, sc, sc);
+  for (const [dx, dz, r] of [[0, 0, 0.42], [0.5, 0.16, 0.3], [-0.34, 0.3, 0.24]]) {
+    addObject(sphere(r, 6, 4, COL.snowDeep), mul(g, trs(dx, r * 0.5, dz, 0, dx, 0, 1, 0.72, 1)), { far: true });
+    addObject(sphere(r * 0.9, 6, 4, COL.snow), mul(g, trs(dx, r * 0.72, dz, 0, dx, 0, 1, 0.42, 1)), { far: true });
+  }
+}
+
+function buildLamppost(x, z, sc = 1) {
+  const g = trs(x, 0, z, 0, 0.4, 0, sc, sc, sc);
+  addObject(cyl(0.1, 0.14, 2.5, 7, COL.hat), mul(g, trs(0, 1.25, 0, 0, 0, 0)));
+  addObject(box(0.42, 0.1, 0.42, COL.hat), mul(g, trs(0, 2.55, 0, 0, 0, 0)));
+  addObject(box(0.3, 0.36, 0.3, [255, 226, 168], mesh()), mul(g, trs(0, 2.74, 0, 0, 0, 0)), { glow: true });
+  addObject(cone(0.3, 0.24, 7, COL.hat), mul(g, trs(0, 3.0, 0, 0, 0.3, 0)));
+  addObject(sphere(0.12, 5, 4, COL.snow), mul(g, trs(0, 3.14, 0, 0, 0, 0)), { far: true });
+  treeLights.push({ p: [x, 2.74 * sc, z], c: [255, 226, 168], ph: 1.2, s: 2.2 });
+  shadows.push([x, z, 0.7]);
+}
+
+function buildWreath(x, z, sc = 1) {
+  const g = trs(x, 0, z, 0, -0.3, 0, sc, sc, sc);
+  addObject(cyl(0.08, 0.1, 1.3, 6, COL.trunk), mul(g, trs(0, 0.65, 0, 0, 0, 0)), { far: true });
+  const ring = mul(g, trs(0, 1.45, 0, 0.12, 0, 0));
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2;
+    addObject(sphere(0.17, 5, 3, i % 2 ? COL.green2 : COL.green3),
+      mul(ring, trs(Math.cos(a) * 0.3, Math.sin(a) * 0.3, 0, 0, 0, 0)), { far: true });
+  }
+  addObject(sphere(0.1, 5, 3, COL.berry), mul(ring, trs(0, -0.32, 0.06, 0, 0, 0)), { far: true });
+  shadows.push([x, z, 0.6]);
+}
+
+function buildPresentPile(x, z, sc = 1) {
+  const g = trs(x, 0, z, 0, 0.8, 0, sc, sc, sc);
+  const F = { far: true };
+  const spots = [[0, 0, 0.44, COL.gift1], [0.5, 0.1, 0.32, COL.gift3], [-0.36, 0.22, 0.28, COL.gift2], [0.04, 0.02, 0.26, COL.gift2]];
+  for (let i = 0; i < spots.length; i++) {
+    const [dx, dz, sz, col] = spots[i];
+    const y = i === 3 ? sz * 2.2 : sz * 0.45;
+    addObject(box(sz, sz * 0.9, sz, col), mul(g, trs(dx, y, dz, 0, i * 0.7, 0)), F);
+    addObject(box(sz * 0.16, sz * 0.94, sz * 1.02, COL.ribbon), mul(g, trs(dx, y, dz, 0, i * 0.7, 0)), F);
+    addObject(box(sz * 0.34, sz * 0.12, sz * 0.34, COL.ribbon), mul(g, trs(dx, y + sz * 0.45, dz, 0.2, i, 0)), F);
+  }
+  shadows.push([x, z, 1.3]);
+}
+
 /* ============================ SCENE BUILD =========================== */
 function buildScene() {
   objects.length = 0;
@@ -1477,6 +1696,18 @@ function buildScene() {
   buildSnowman(2.45, 0.5, 1.0);
   buildSnowLantern(-2.55, 0.95, 0.95);
   buildReindeer(3.5, -3.6, 1.0);
+
+  // festive clutter — cheap, and dropped on low-end phones
+  buildGingerbread(-4.15, 0.15, 1.0);
+  buildWreath(3.35, 1.55, 0.95);
+  buildLamppost(-3.9, -6.2, 1.0);
+  buildCandyCane(-0.15, 1.65, 1.0);
+  buildCandyCane(2.0, 1.95, 0.85);
+  buildStockingPile(3.9, -0.9, 1.0);
+  buildSled(-2.6, 2.6, 1.0);
+  buildPresentPile(1.55, -2.1, 1.0);
+  buildRocks(-5.6, 1.6, 1.0);
+  buildRocks(5.0, 2.2, 0.85);
 
   buildPine(-4.6, -5.0, 1.15, COL.green1);
   buildPine(5.2, -5.6, 1.0, COL.green1);
@@ -1520,9 +1751,14 @@ const FW_COLS = [
   [180, 255, 200], [220, 170, 255], [255, 180, 120],
 ];
 
+/* how many particles we can afford right now (phones get the cheaper show) */
+function sparkBudget() { return quality.level >= 2 ? 620 : quality.level === 1 ? 420 : 260; }
+function fwScale() { return quality.level >= 2 ? 1 : quality.level === 1 ? 0.7 : 0.5; }
+
 function addSpark(x, y, vx, vy, life, col, size, grav, glow) {
-  if (sparks.length > 1500) sparks.shift();
-  sparks.push({ x, y, vx, vy, life: 0, max: life, col, size, grav: grav || 130, glow: glow || 0 });
+  if (sparks.length >= sparkBudget()) return;
+  sparks.push({ x, y, vx, vy, life: 0, max: life, col, size, grav: grav || 130, glow: glow || 0,
+                css: "rgb(" + (col[0] | 0) + "," + (col[1] | 0) + "," + (col[2] | 0) + ")" });
 }
 
 function launchFirework(tx, ty, col, opts = {}) {
@@ -1535,7 +1771,7 @@ function launchFirework(tx, ty, col, opts = {}) {
 }
 
 function burst(x, y, col, power = 1, opts = {}) {
-  const n = Math.round((26 + Math.random() * 22) * power);
+  const n = Math.round((26 + Math.random() * 22) * power * fwScale());
   const ring = opts.ring;
   const spd = (opts.speed || 210) * power;
   for (let i = 0; i < n; i++) {
@@ -1655,42 +1891,40 @@ function updateFireworks(dt, t) {
 
 function drawFireworks(t) {
   ctx.globalCompositeOperation = "lighter";
-  // rocket trails
+  // rocket trails (one path for the whole trail)
   for (const r of rockets) {
+    ctx.fillStyle = r.css || (r.css = "rgb(" + r.col[0] + "," + r.col[1] + "," + r.col[2] + ")");
+    ctx.beginPath();
     for (let i = 0; i < r.trail.length; i++) {
       const p = r.trail[i];
-      const k = i / r.trail.length;
-      ctx.globalAlpha = k * 0.75;
-      ctx.fillStyle = "rgb(" + r.col[0] + "," + r.col[1] + "," + r.col[2] + ")";
-      ctx.beginPath();
-      ctx.arc(p[0], p[1], 1 + k * 2.4, 0, TAU);
-      ctx.fill();
+      const rad = 1 + (i / r.trail.length) * 2.4;
+      ctx.moveTo(p[0] + rad, p[1]);
+      ctx.arc(p[0], p[1], rad, 0, TAU);
     }
-    blob(r.x, r.y, 16, r.col, 0.8);
+    ctx.globalAlpha = 0.6;
+    ctx.fill();
+    blobFast(r.x, r.y, 16, r.col, 0.8);
   }
-  // sparks
+  // sparks — squares are 3x cheaper than arcs and read the same at this size
   for (const s of sparks) {
     const k = 1 - s.life / s.max;
     if (s.glow === 2) {
-      blob(s.x, s.y, (60 + 190 * k) * (W / 390), [255, 246, 224], 0.55 * k * k);
+      blobFast(s.x, s.y, (60 + 190 * k) * (W / 390), [255, 246, 224], 0.55 * k * k);
       continue;
     }
     if (s.glow === 1) {
       const tw = 0.75 + 0.25 * Math.sin(t * 6 + s.ph);
       ctx.globalAlpha = Math.min(1, k * 1.5) * tw;
-      ctx.fillStyle = "rgb(" + s.col[0] + "," + s.col[1] + "," + s.col[2] + ")";
-      ctx.beginPath();
-      ctx.arc(s.x, s.y, s.size * (0.75 + k * 0.45), 0, TAU);
-      ctx.fill();
+      const sz = s.size * (0.75 + k * 0.45);
+      ctx.fillStyle = s.css;
+      ctx.fillRect(s.x - sz, s.y - sz, sz * 2, sz * 2);
       continue;
     }
     ctx.globalAlpha = Math.min(1, k * 1.3);
-    ctx.fillStyle = "rgb(" + s.col[0] + "," + s.col[1] + "," + s.col[2] + ")";
+    ctx.fillStyle = s.css;
     const sz = s.size * (0.5 + k * 0.9);
-    ctx.beginPath();
-    ctx.arc(s.x, s.y, sz, 0, TAU);
-    ctx.fill();
-    if (k > 0.35) blob(s.x, s.y, sz * 5.5, s.col, 0.22 * k);
+    ctx.fillRect(s.x - sz, s.y - sz, sz * 2, sz * 2);
+    if (k > 0.45 && quality.level > 0) blobFast(s.x, s.y, sz * 5.5, s.col, 0.22 * k);
   }
   ctx.globalAlpha = 1;
   ctx.globalCompositeOperation = "source-over";
@@ -1709,6 +1943,21 @@ function sendLantern(text) {
   });
 }
 
+/* one cached gradient per lantern size — built once, reused forever */
+const _lanternGrads = new Map();
+function lanternGrad(sz) {
+  const key = Math.round(sz * 2);
+  let g = _lanternGrads.get(key);
+  if (g) return g;
+  const w = sz * 1.5, h = sz * 1.9;
+  g = ctx.createLinearGradient(-w / 2, -h / 2, w / 2, h / 2);
+  g.addColorStop(0, "#ffe1b0");
+  g.addColorStop(0.5, "#ffb066");
+  g.addColorStop(1, "#ff8a4a");
+  _lanternGrads.set(key, g);
+  return g;
+}
+
 function updateLanterns(dt, t) {
   for (let i = lanterns.length - 1; i >= 0; i--) {
     const L = lanterns[i];
@@ -1724,16 +1973,15 @@ function updateLanterns(dt, t) {
     ctx.globalCompositeOperation = "source-over";
 
     ctx.globalAlpha = k;
-    const g = ctx.createLinearGradient(L.x - sz, L.y - sz * 0.8, L.x + sz, L.y + sz * 0.8);
-    g.addColorStop(0, "#ffe1b0");
-    g.addColorStop(0.5, "#ffb066");
-    g.addColorStop(1, "#ff8a4a");
-    ctx.fillStyle = g;
-    ctx.beginPath();
     const w = sz * 1.5, h = sz * 1.9;
-    if (ctx.roundRect) ctx.roundRect(L.x - w / 2, L.y - h / 2, w, h, 6);
-    else ctx.rect(L.x - w / 2, L.y - h / 2, w, h);
+    ctx.save();
+    ctx.translate(L.x, L.y);
+    ctx.fillStyle = lanternGrad(sz);
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(-w / 2, -h / 2, w, h, 6);
+    else ctx.rect(-w / 2, -h / 2, w, h);
     ctx.fill();
+    ctx.restore();
     ctx.fillStyle = "rgba(90,40,20,.30)";
     ctx.fillRect(L.x - w / 2 + 2, L.y - 1, w - 4, 1.2);
     ctx.globalAlpha = 1;
@@ -1823,7 +2071,7 @@ function drawCursorSparks() {
   ctx.globalCompositeOperation = "lighter";
   for (const s of cursorSparks) {
     const k = 1 - s.life / s.max;
-    blob(s.x, s.y, s.r * 5, s.col, 0.6 * k);
+    blobFast(s.x, s.y, s.r * 5, s.col, 0.6 * k);
   }
   ctx.globalCompositeOperation = "source-over";
 }
@@ -1915,10 +2163,12 @@ function buildDeck() {
           '<div class="num">card ' + (i + 1) + " of " + list.length + "</div>" +
           '<div class="big">' + CARD_EMOJI[i % CARD_EMOJI.length] + "</div>" +
           '<div class="hintline">tap to turn</div>' +
+          '<span class="flake a">❄</span><span class="flake b">❄</span>' +
         "</div>" +
         '<div class="face back">' +
           '<div class="num">' + (i === 0 && state.wish ? "from " + esc(state.from || "the sender") : "for " + esc(state.to || "you")) + "</div>" +
           "<p>" + esc(text) + "</p>" +
+          '<span class="flake a">❄</span><span class="flake b">❄</span>' +
         "</div>" +
       "</div>";
     el.addEventListener("click", () => {
@@ -2234,10 +2484,10 @@ function bindWorldTaps() {
 
 /* ============================ SCROLL STAGE ========================== */
 const STAGES = [
-  { yaw: 0.02, pitch: 0.06, dist: 12.3, tx: 0.0, ty: 1.68 },   // hero
-  { yaw: -0.11, pitch: 0.05, dist: 12.1, tx: 0.0, ty: 1.9 },   // cards
-  { yaw: 0.11, pitch: -0.05, dist: 12.0, tx: 0.0, ty: 2.7 },   // party — look up
-  { yaw: -0.09, pitch: 0.05, dist: 9.7, tx: 0.70, ty: 1.55 },  // pup — close
+  { yaw: 0.02, pitch: 0.06, dist: 11.6, tx: 0.0, ty: 1.42 },   // hero
+  { yaw: -0.11, pitch: -0.12, dist: 13.4, tx: 0.0, ty: 1.30 }, // cards
+  { yaw: 0.13, pitch: -0.15, dist: 12.4, tx: 0.35, ty: 2.9 }, // party — look up
+  { yaw: -0.09, pitch: 0.04, dist: 7.2, tx: 0.66, ty: 1.30 },  // pup — close
   { yaw: 0.17, pitch: 0.05, dist: 12.8, tx: 0.0, ty: 1.8 },    // send
   { yaw: 0.01, pitch: 0.04, dist: 13.2, tx: 0.0, ty: 1.9 },    // share
 ];
@@ -2309,6 +2559,9 @@ function closeSheets() {
 /* ============================== THE LOOP ============================ */
 let last = performance.now(), clock = 0;
 function loop(now) {
+  // paused / throttled: keep the clock honest, skip the work
+  if (document.hidden) { last = now; requestAnimationFrame(loop); return; }
+  if (quality.level === 0 && now - last < 32) { requestAnimationFrame(loop); return; }
   const dt = Math.min(0.05, (now - last) / 1000) || 0.016;
   last = now;
   clock = now / 1000;
@@ -2363,11 +2616,15 @@ function loop(now) {
 
   // adaptive quality
   quality.fpsAcc += dt; quality.fpsN++;
-  if (quality.fpsAcc > 1.4) {
+  if (quality.fpsAcc > 1.2) {
     const fps = quality.fpsN / quality.fpsAcc;
     quality.fpsAcc = 0; quality.fpsN = 0;
-    if (fps < 44 && quality.level > 0) { quality.level--; quality.lastChange = now; }
-    else if (fps > 57 && quality.level < 2 && now - quality.lastChange > 5000) quality.level++;
+    const lv = quality.level;
+    if (!window.__qPinned) {
+      if (fps < 46 && quality.level > 0) { quality.level--; quality.lastChange = now; }
+      else if (fps > 58 && quality.level < 2 && now - quality.lastChange > 6000) quality.level++;
+      if (quality.level !== lv) applyRenderScale();
+    }
   }
   requestAnimationFrame(loop);
 }
@@ -2435,7 +2692,17 @@ function saveForm() {
 /* ============================== BOOT ================================ */
 (function boot() {
   // start modest on devices that are likely to struggle
-  if ((navigator.hardwareConcurrency || 8) <= 4) quality.level = 1;
+  // ?q=0|1|2 pins the quality tier (handy on an old phone, or for testing)
+  let qPinned = false;
+  const qm = location.search.match(/[?&]q=([012])(?:&|$)/);
+  if (qm) { quality.level = parseInt(qm[1], 10); qPinned = true; window.__qPinned = true; }
+  const cores = navigator.hardwareConcurrency || 8;
+  const mem = navigator.deviceMemory || 4;
+  const small = Math.min(window.innerWidth, window.innerHeight) < 420;
+  if (cores <= 4 || mem <= 3) quality.level = 1;
+  if (cores <= 2 || mem <= 2) quality.level = 0;
+  if (!small && cores >= 8 && mem >= 6) quality.level = 2;
+  if (qPinned) { const q = parseInt(qm[1], 10); quality.level = q; }
   parseURL();
   buildScene();
   resize();
@@ -2458,6 +2725,6 @@ function saveForm() {
   requestAnimationFrame(loop);
 })();
 </script>
-<script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"1954b47c125f43f8b4338b3c4f804e4f","spa":2}' crossorigin="anonymous"></script>
-<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a706ce9d3a553ab3',t:'MTc5ODM1ODU4OA=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a706ce9d3a553ab3',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a7071d88beed4f88',t:'MTc5ODM2MTgyMQ=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a7071d88beed4f88',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script><script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"1954b47c125f43f8b4338b3c4f804e4f","spa":2}' crossorigin="anonymous"></script>
+</body>
 </html>
