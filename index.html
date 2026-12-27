@@ -308,7 +308,6 @@
           <section class="pn" id="p-pup">
             <div class="wish-head">
               <span class="wish-title">the pup</span>
-              <span class="wish-nav"><span class="num">step 2 of 3</span></span>
             </div>
             <p class="mood" id="moodLine">he is right here, tail going</p>
             <div class="row">
@@ -321,7 +320,6 @@
           <section class="pn" id="p-share">
             <div class="wish-head">
               <span class="wish-title">send it on</span>
-              <span class="wish-nav"><span class="num">step 3 of 3</span></span>
             </div>
             <p class="shareline" id="shareBlurb">They open it and read: “a wish is waiting for you”.</p>
             <div class="linkbox" id="shareLinkPreview">—</div>
@@ -336,7 +334,7 @@
       </div>
     </div>
     <div class="dots" id="dots"><i class="on"></i><i></i><i></i></div>
-    <div class="hint">drag to look · <b>swipe</b> the card</div>
+    <div class="hint">drag to look · <b>tap the props</b> · swipe the card</div>
   </footer>
 </div>
 
@@ -557,6 +555,8 @@ const COL = {
   wood:    [124,  86,  58],
   metal:   [188, 196, 214],
   berry:   [190,  40,  60],
+  snowCap: [240, 246, 255],
+  ice:     [198, 226, 255],
 };
 
 /* ---------------------------- the object list ----------------------- */
@@ -968,6 +968,90 @@ function drawGroundPlane(cf) {
   return hy;
 }
 
+/* ===================== PARTY LIGHTING (floor + beams) ================ */
+/* A ring of coloured light shafts sweeping from the middle of the world out
+   to the tree line, plus slow volumetric beams — the open-air dancefloor. */
+const FLOOR_C = [0.7, 0.2];
+const FLOOR_R = 25;
+const FLOOR_COLS = [[86, 148, 255], [255, 92, 190], [255, 186, 88], [86, 255, 198]];
+
+function drawDanceFloor(cf, t) {
+  if (quality.level === 0) return;
+  const lite = quality.level < 2;
+  const N = lite ? 10 : 14;
+  const rot = t * 0.085;
+  const shift = Math.floor(t * 0.55);
+  // two bands on weaker machines: this is pure fill rate, so keep it lean
+  const bands = lite ? [[3.2, 9.0, 0.26], [9.0, 17, 0.14]]
+                     : [[2.6, 7.0, 0.30], [7.0, 13, 0.19], [13, 21, 0.10]];
+  ctx.globalCompositeOperation = "lighter";
+  for (let i = 0; i < N; i++) {
+    const a0 = rot + (i / N) * TAU;
+    const a1 = a0 + (TAU / N) * 0.94;
+    const c = FLOOR_COLS[((i >> 1) + shift) % FLOOR_COLS.length];
+    const pulse = 0.6 + 0.4 * Math.sin(t * 1.5 + i * 1.9);
+    for (let b = 0; b < bands.length; b++) {
+      const r0 = bands[b][0], r1 = bands[b][1];
+      const q0 = projP(cf, [FLOOR_C[0] + Math.cos(a0) * r0, 0.02, FLOOR_C[1] + Math.sin(a0) * r0]);
+      const q1 = projP(cf, [FLOOR_C[0] + Math.cos(a1) * r0, 0.02, FLOOR_C[1] + Math.sin(a1) * r0]);
+      const q2 = projP(cf, [FLOOR_C[0] + Math.cos(a1) * r1, 0.02, FLOOR_C[1] + Math.sin(a1) * r1]);
+      const q3 = projP(cf, [FLOOR_C[0] + Math.cos(a0) * r1, 0.02, FLOOR_C[1] + Math.sin(a0) * r1]);
+      if (!q0 || !q1 || !q2 || !q3) continue;
+      ctx.beginPath();
+      ctx.moveTo(q0[0], q0[1]); ctx.lineTo(q1[0], q1[1]);
+      ctx.lineTo(q2[0], q2[1]); ctx.lineTo(q3[0], q3[1]);
+      ctx.closePath();
+      ctx.fillStyle = "rgba(" + c[0] + "," + c[1] + "," + c[2] + "," + (bands[b][2] * pulse).toFixed(3) + ")";
+      ctx.fill();
+    }
+  }
+  // the lamp in the middle of the floor
+  const c0 = projP(cf, [FLOOR_C[0], 0.03, FLOOR_C[1]]);
+  if (c0) {
+    ctx.globalCompositeOperation = "lighter";
+    ctx.globalAlpha = 0.55;
+    ctx.drawImage(tintedGlow([255, 236, 190]), c0[0] - 150, c0[1] - 62, 300, 124);
+    ctx.globalAlpha = 1;
+  }
+  ctx.globalCompositeOperation = "source-over";
+}
+
+function drawBeams(cf, t) {
+  if (quality.level === 0) return;
+  const bp = projP(cf, [FLOOR_C[0], 0.06, FLOOR_C[1]]);
+  if (!bp) return;
+  const N = 6;
+  ctx.globalCompositeOperation = "lighter";
+  for (let i = 0; i < N; i++) {
+    const ang = t * (0.19 + i * 0.013) + (i / N) * TAU;
+    const lean = 15 + 4 * Math.sin(t * 0.5 + i);
+    const tipx = FLOOR_C[0] + Math.cos(ang) * lean;
+    const tipz = FLOOR_C[1] + Math.sin(ang) * lean;
+    const tp = projP(cf, [tipx, 20 + 5 * Math.sin(t * 0.7 + i * 2), tipz]);
+    if (!tp) continue;
+    const dx = tp[0] - bp[0], dy = tp[1] - bp[1];
+    const len = Math.sqrt(dx * dx + dy * dy) || 1;
+    const nx = -dy / len, ny = dx / len;
+    const wb = 10 + 4 * Math.sin(t + i), wt = Math.min(150, len * 0.30);
+    const c = FLOOR_COLS[i % FLOOR_COLS.length];
+    const a = 0.085 + 0.045 * Math.sin(t * 1.3 + i * 2.1);
+    const g = ctx.createLinearGradient(bp[0], bp[1], tp[0], tp[1]);
+    g.addColorStop(0, "rgba(" + c[0] + "," + c[1] + "," + c[2] + "," + Math.max(0, a).toFixed(3) + ")");
+    g.addColorStop(0.55, "rgba(" + c[0] + "," + c[1] + "," + c[2] + "," + Math.max(0, a * 0.5).toFixed(3) + ")");
+    g.addColorStop(1, "rgba(" + c[0] + "," + c[1] + "," + c[2] + ",0)");
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.moveTo(bp[0] + nx * wb, bp[1] + ny * wb);
+    ctx.lineTo(tp[0] + nx * wt, tp[1] + ny * wt);
+    ctx.lineTo(tp[0] - nx * wt, tp[1] - ny * wt);
+    ctx.lineTo(bp[0] - nx * wb, bp[1] - ny * wb);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.globalCompositeOperation = "source-over";
+  ctx.globalAlpha = 1;
+}
+
 /* ============================== THE RENDERER ======================== */
 const pool = [];
 let poolN = 0;
@@ -980,6 +1064,7 @@ function drawScene(t, cf) {
   poolN = 0;
   cf.t = t;
   drawGroundPlane(cf);
+  drawDanceFloor(cf, t);
   const eye = cf.eye;
 
   for (const obj of objects) {
@@ -990,6 +1075,16 @@ function drawScene(t, cf) {
       world = mul(dog.rootMat(t), local);
     } else if (obj.dynamic) world = obj.dynamic(t, cf);
     else world = obj.world;
+
+    /* tapped props do a little squash-and-stretch about their own anchor */
+    if (obj.boingAt !== undefined) {
+      const age = t - obj.boingAt;
+      if (age >= 0 && age < 1.5) {
+        const k = Math.exp(-3.1 * age) * Math.cos(age * 12.5);
+        const sy = 1 - obj.boingA * k, sxz = 1 + obj.boingA * 0.5 * k;
+        world = mul(world, [sxz, 0, 0, 0, 0, sy, 0, 0, 0, 0, sxz, 0, 0, 0, 0, 1]);
+      }
+    }
 
     const vs = obj.mesh.v, fs = obj.mesh.f;
     const nv = vs.length;
@@ -1180,6 +1275,7 @@ function drawScene(t, cf) {
     else ctx.fill();
     i = j;
   }
+  drawBeams(cf, t);
 }
 
 /* ------------------------ drifting snow (screen space) -------------- */
@@ -1264,16 +1360,18 @@ function buildDog() {
   const push = (m, local, opts = {}) => P.push({ m, local, ...opts });
 
   /* the coat colours, taken off the reference drawing */
-  const FUR    = [232, 194, 143];   // warm cream-tan
-  const FUR_D  = [214, 172, 120];   // shaded tan
-  const WHITE  = [255, 252, 246];   // blaze, muzzle, chest, socks
-  const EAR    = [170, 122,  82];   // brown floppy ears
-  const COLLAR = [242, 158,  48];   // amber collar
+  const FUR    = [243, 202, 142];   // golden retriever coat
+  const FUR_D  = [224, 176, 114];   // shaded gold: haunches, back of the legs, tail
+  const WHITE  = [253, 237, 209];   // cream: chest ruff, muzzle, paws, tail tip
+  const EAR    = [212, 160, 102];   // ears a shade deeper than the coat
+  const COLLAR = [224,  76,  80];   // soft red collar
 
   /* ---- puppy proportions: small body, big round head, stubby legs ---- */
   // body + chest
   push(sphere(0.74, 8, 6, FUR), trs(0, 0.72, -0.04, 0, 0, 0, 1.02, 0.92, 0.94));
-  push(sphere(0.54, 7, 5, WHITE), trs(0, 0.70, 0.34, 0, 0, 0, 0.86, 0.90, 0.64));
+  // cream chest and bib, like the front view on the sheet
+  push(sphere(0.58, 8, 6, WHITE), trs(0, 0.66, 0.32, 0, 0, 0, 0.94, 1.02, 0.68));
+  push(sphere(0.34, 7, 5, WHITE), trs(0, 1.00, 0.34, 0.18, 0, 0, 1.05, 0.80, 0.62));
   // haunches
   push(sphere(0.4, 6, 4, FUR_D), trs(-0.5, 0.42, -0.24, 0, 0, 0, 1, 0.92, 1.1));
   push(sphere(0.4, 6, 4, FUR_D), trs(0.5, 0.42, -0.24, 0, 0, 0, 1, 0.92, 1.1));
@@ -1291,8 +1389,8 @@ function buildDog() {
     push(cyl(0.18, 0.155, 0.36, 6, FUR), t =>
       trs(x, 0.03 + lift() * 0.06, L.z + swing() * 0.1, swing() * 0.45, 0, 0));
     // white sock + paw
-    push(sphere(0.225, 6, 4, WHITE), t =>
-      trs(x, 0.07 + lift() * 0.08, L.z + 0.07 + swing() * 0.13, 0, 0, 0, 1, 0.68, 1.12));
+    push(sphere(0.24, 6, 4, WHITE), t =>
+      trs(x, 0.065 + lift() * 0.08, L.z + 0.075 + swing() * 0.13, 0, 0, 0, 1, 0.68, 1.16));
     // pink pad, peeking out under the paw
     push(sphere(0.095, 5, 3, [255, 168, 182]), t =>
       trs(x, -0.035 + lift() * 0.08, L.z + 0.09 + swing() * 0.13, 0, 0, 0, 1.05, 0.42, 0.95), { detail: true });
@@ -1307,10 +1405,10 @@ function buildDog() {
   push(sphere(0.88, 10, 7, FUR), headLocal);
   // muzzle
   // the white mask: muzzle + chin
-  push(sphere(0.40, 8, 6, WHITE), t => mul(headLocal(t), trs(0, -0.31, 0.72, 0, 0, 0, 0.92, 0.80, 0.96)));
+  push(sphere(0.40, 8, 6, WHITE), t => mul(headLocal(t), trs(0, -0.34, 0.70, 0, 0, 0, 0.84, 0.70, 0.92)));
   // a thin white blaze running up the forehead, from the nose to the crown
-  push(sphere(0.26, 8, 6, WHITE), t =>
-    mul(headLocal(t), trs(0, 0.10, 0.72, 0.10, 0, 0, 0.52, 0.95, 0.34)));
+  push(sphere(0.22, 8, 6, WHITE), t =>
+    mul(headLocal(t), trs(0, 0.03, 0.77, 0.10, 0, 0, 0.30, 0.74, 0.24)));
   // nose
   push(sphere(0.115, 7, 5, COL.nose), t => mul(headLocal(t), trs(0, -0.155, 1.02, 0, 0, 0, 1.25, 0.95, 0.85)));
   // smile
@@ -1327,30 +1425,36 @@ function buildDog() {
     push(sphere(0.178, 8, 6, COL.eye), t =>
       mul(headLocal(t), trs(sx * 0.345, 0.11, 0.775, 0, 0, 0, 1, dog.blink ? 0.09 : 1, 1)));
     // placed half-outside the eyeball so they read as glossy catchlights
-    push(sphere(0.068, 5, 4, COL.white), t =>
-      mul(headLocal(t), trs(sx * 0.30, 0.185, 0.915, 0, 0, 0, 1, dog.blink ? 0.07 : 1, 1)));
+    push(sphere(0.052, 5, 4, COL.white), t =>
+      mul(headLocal(t), trs(sx * 0.29, 0.175, 0.93, 0, 0, 0, 1, dog.blink ? 0.07 : 1, 1)));
     push(sphere(0.034, 4, 3, COL.white), t =>
       mul(headLocal(t), trs(sx * 0.405, 0.045, 0.918, 0, 0, 0, 1, dog.blink ? 0.07 : 1, 1)), { detail: true });
   }
   // floppy ears
   for (const sx of [-1, 1]) {
-    push(sphere(1, 8, 6, EAR), t =>
-      mul(headLocal(t), trs(sx * 0.80, -0.14, 0.02, 0.10, sx * 0.06,
-                           sx * (0.56 + Math.sin(t * 2.2 + sx) * 0.05),
-                           0.38, 0.78, 0.26)));
+    // the long golden flap that frames the face on the sheet
+    push(sphere(1, 9, 6, EAR), t =>
+      mul(headLocal(t), trs(sx * 0.78, -0.26, 0.06, 0.06, sx * 0.04,
+                           sx * (0.40 + Math.sin(t * 2.2 + sx) * 0.045),
+                           0.40, 0.94, 0.30)));
+    // a shorter inner lobe so the ear tapers towards the jaw
+    push(sphere(1, 8, 5, EAR), t =>
+      mul(headLocal(t), trs(sx * 0.66, -0.62, 0.20, 0.30, sx * 0.05,
+                           sx * (0.30 + Math.sin(t * 2.2 + sx) * 0.05),
+                           0.26, 0.40, 0.24)), { detail: true });
   }
   // collar + tag
   push(cyl(0.52, 0.50, 0.14, 12, COLLAR, mesh(), false), trs(0, 1.05, 0.16, 0, 0, 0));
   push(sphere(0.105, 5, 4, COL.gold), trs(0, 0.94, 0.62, 0, 0, 0, 1, 1.3, 0.6));
   // a pale tip to the tail
-  push(sphere(0.085, 4, 3, WHITE), t => {
+  push(sphere(0.145, 5, 4, WHITE), t => {
     const wag = Math.sin(t * (dog.excited > 0 ? 13 : 5.2)) * (dog.excited > 0 ? 0.62 : 0.34);
-    return trs(0.08 + wag * 0.14, 1.16, -1.12, -0.7, wag, wag * 0.4);
+    return trs(0.08 + wag * 0.16, 1.30, -1.16, -0.7, wag, wag * 0.4);
   }, { detail: true });
-  // tail
-  push(cyl(0.12, 0.04, 0.6, 6, FUR_D), t => {
+  // tail: thick and fluffy, carried up like the side view
+  push(cyl(0.155, 0.075, 0.72, 7, FUR_D), t => {
     const wag = Math.sin(t * (dog.excited > 0 ? 13 : 5.2)) * (dog.excited > 0 ? 0.62 : 0.34);
-    return trs(0.08, 0.86, -0.78, -0.7 + Math.sin(t * 5) * 0.08, wag, wag * 0.4);
+    return trs(0.08, 0.98, -0.82, -0.55 + Math.sin(t * 5) * 0.08, wag, wag * 0.4);
   });
 
   const rootMat = t => {
@@ -1370,9 +1474,42 @@ function buildDog() {
 const treeLights = [];
 let starMeshObj = null;
 
+/* ---- the little bits of stagecraft the scene needs to be poked ------- */
+const garlands = [];        // {pts:[[x,y,z]...], col, ph}  strings of bulbs
+const smokeStacks = [];     // {p:[x,y,z], ph}              chimney mouths
+const pickables = [];       // {kind, prop, p, r, tip}      things you can tap
+let propSeq = 0;
+let lightFlare = 0;         // timestamp: the tree blows bright until then
+function nextProp() { return "p" + (++propSeq); }
+function tagProp(from, id) {
+  for (let i = from; i < objects.length; i++) if (!objects[i].prop) objects[i].prop = id;
+}
+function addPick(kind, prop, p, r, tip) {
+  pickables.push({ kind, prop, p, r, tip: tip || "" });
+}
+function addGarland(pts, col, ph) {
+  if (pts && pts.length > 1) garlands.push({ pts, col, ph: ph || 0 });
+}
+/* a helix of bulbs wound around a cone — used on the big tree and pines */
+function spiral(g, y0, y1, radFn, turns, n) {
+  const out = [];
+  for (let i = 0; i <= n; i++) {
+    const k = i / n;
+    const y = y0 + (y1 - y0) * k;
+    const rad = radFn(y);
+    const th = k * Math.PI * 2 * turns + 0.4;
+    out.push(xform(g, [Math.cos(th) * rad, y, Math.sin(th) * rad]));
+  }
+  return out;
+}
+
 function buildTree(x, z, s = 1) {
+  const o0 = objects.length, id = nextProp();
   const g = trs(x, 0, z, 0, 0.55, 0, s, s, s);
   addObject(cyl(0.3, 0.24, 1.1, 10, COL.trunk), mul(g, trs(0, 0, 0, 0, 0, 0)));
+  /* a drift of snow heaped round the trunk, and a red tree skirt */
+  addObject(cyl(1.62, 1.74, 0.12, 18, COL.snow), mul(g, trs(0, 0.05, 0, 0, 0, 0)));
+  addObject(cyl(1.3, 1.5, 0.16, 16, COL.collar), mul(g, trs(0, 0.15, 0, 0, 0, 0)));
   const tiers = [
     [1.75, 1.9, 1.05, COL.green1, 0],
     [1.44, 1.78, 2.15, COL.green2, .5],
@@ -1381,6 +1518,9 @@ function buildTree(x, z, s = 1) {
   ];
   for (const [r, h, y, c, ry] of tiers) {
     addObject(cone(r, h, 14, c), mul(g, trs(0, y, 0, 0, ry, 0)));
+    /* snow that has settled on the branch tips of every skirt */
+    addObject(cone(r * 1.03, h * 0.19, 14, COL.snowCap), mul(g, trs(0, y - h * 0.38, 0, 0, ry, 0)));
+    addObject(cone(r * 1.01, h * 0.14, 12, COL.ice), mul(g, trs(0, y - h * 0.42, 0, 0, ry + 0.3, 0)), { detail: true });
   }
   // star topper
   const st = mesh();
@@ -1426,10 +1566,16 @@ function buildTree(x, z, s = 1) {
   }
   // a warm bulb glow at the base
   treeLights.push({ p: xform(g, [0, 0.5, 0]), c: [255, 190, 120], ph: 0, s: 2.4 });
+  // a proper string of lights, wound five times round the tree
+  addGarland(spiral(g, 1.0, 5.18, y => Math.max(0.16, (1.86 - (y - 1.0) * 0.35)), 5, 54), [255, 208, 142], 0);
+  addGarland(spiral(g, 1.4, 4.9, y => Math.max(0.14, (1.7 - (y - 1.4) * 0.36)), 4.5, 40), [255, 168, 210], 2.1);
+  tagProp(o0, id);
+  addPick("tree", id, [x, 2.5 * s, z], 2.5 * s, "the tree");
 }
 
 /* ============================ SNOW GLOBES =========================== */
 function buildSnowLantern(x, z, sc = 1) {
+  const o0 = objects.length, id = nextProp();
   const g = trs(x, 0, z, 0, -0.4, 0, sc, sc, sc);
   addObject(box(0.9, 0.12, 0.9, COL.wood), mul(g, trs(0, 0.06, 0, 0, 0, 0)));
   addObject(box(0.62, 0.6, 0.62, [255, 214, 150], mesh()), mul(g, trs(0, 0.42, 0, 0, 0, 0)), { glow: true });
@@ -1438,12 +1584,21 @@ function buildSnowLantern(x, z, sc = 1) {
   }
   addObject(box(0.86, 0.1, 0.86, COL.wood), mul(g, trs(0, 0.82, 0, 0, 0, 0)));
   addObject(cone(0.6, 0.38, 8, COL.wood), mul(g, trs(0, 0.86, 0, 0, 0.3, 0)));
+  // snow on the little roof, and a warm pane on each side
+  addObject(cone(0.55, 0.16, 8, COL.snowCap), mul(g, trs(0, 1.06, 0, 0, 0.3, 0)));
+  // thin muntins over the glow so it reads as glass in a frame
+  for (const [dx, dz, ry] of [[0, 0.315, 0], [0.315, 0, Math.PI / 2]]) {
+    addObject(box(0.34, 0.045, 0.02, COL.wood), mul(g, trs(dx, 0.44, dz, 0, ry, 0)), { detail: true });
+  }
   treeLights.push({ p: [x, 0.45 * sc, z], c: [255, 214, 150], ph: 0, s: 2.6 });
   shadows.push([x, z, 1.0]);
+  tagProp(o0, id);
+  addPick("lantern", id, [x, 0.55 * sc, z], 1.15 * sc, "the lantern");
 }
 
 /* ============================== GIFTS =============================== */
 function buildGifts(x, z, sc = 1) {
+  const o0 = objects.length, id = nextProp();
   const spots = [
     [0, 0, 0.52, COL.gift1, 0.2],
     [0.62, 0.15, 0.4, COL.gift2, -0.4],
@@ -1457,13 +1612,26 @@ function buildGifts(x, z, sc = 1) {
     addObject(box(sz * 0.16, sz * 0.94, sz * 1.02, COL.ribbon), mul(g, trs(0, sz * 0.45, 0, 0, 0, 0)), { detail: true });
     addObject(box(sz * 1.02, sz * 0.94, sz * 0.16, COL.ribbon), mul(g, trs(0, sz * 0.45, 0, 0, 0, 0)), { detail: true });
     addObject(box(sz * 0.36, sz * 0.14, sz * 0.36, COL.ribbon), mul(g, trs(0, sz * 0.94, 0, 0.2, 0.6, 0)), { detail: true });
+    // the bow: two loops and a knot
+    for (const sd of [-1, 1]) {
+      addObject(sphere(sz * 0.17, 6, 4, COL.ribbon),
+        mul(g, trs(sd * sz * 0.17, sz * 1.0, 0, 0, 0, sd * 0.5, 1.25, 0.75, 0.8)), { detail: true });
+    }
+    addObject(sphere(sz * 0.09, 5, 4, COL.gold), mul(g, trs(0, sz * 1.0, 0, 0, 0, 0)), { detail: true });
+    // a dusting of snow on the lid, and a gift tag
+    addObject(box(sz * 0.94, sz * 0.05, sz * 0.94, COL.snowCap), mul(g, trs(0, sz * 0.92, 0, 0, 0, 0)), { detail: true });
+    addObject(box(sz * 0.16, sz * 0.2, sz * 0.02, [250, 240, 220]), mul(g, trs(sz * 0.42, sz * 0.6, sz * 0.5, 0, 0.3, 0)), { detail: true });
   }
   shadows.push([x, z, 1.5]);
+  tagProp(o0, id);
+  addPick("gift", id, [x, 0.42 * sc, z], 1.5 * sc, "the presents");
 }
 
 /* ============================= SNOWMAN ============================== */
 function buildSnowman(x, z, sc = 1) {
+  const o0 = objects.length, id = nextProp();
   const g = trs(x, 0, z, 0, -0.42, 0, sc, sc, sc);
+  addObject(cyl(0.92, 1.02, 0.14, 12, COL.snowDeep), mul(g, trs(0, 0.05, 0, 0, 0, 0)));
   addObject(sphere(0.72, 9, 6, COL.snow), mul(g, trs(0, 0.62, 0, 0, 0, 0, 1, 0.92, 1)));
   addObject(sphere(0.52, 9, 6, COL.snow), mul(g, trs(0, 1.5, 0, 0, 0, 0, 1, 0.95, 1)));
   addObject(sphere(0.38, 9, 6, COL.snow), mul(g, trs(0, 2.15, 0, 0, 0, 0, 1, 0.95, 1)));
@@ -1477,25 +1645,55 @@ function buildSnowman(x, z, sc = 1) {
   addObject(cyl(0.42, 0.42, 0.06, 12, COL.hat), mul(g, trs(0, 2.44, 0, 0, 0, 0)));
   addObject(cyl(0.26, 0.24, 0.34, 12, COL.hat), mul(g, trs(0, 2.46, 0, 0, 0, 0)));
   addObject(box(0.9, 0.07, 0.07, COL.trunk), mul(g, trs(0, 1.62, 0, 0, 0.2, 0.32)), { detail: true });
-  // scarf
+  // twig arms, each with a fork
+  for (const sd of [-1, 1]) {
+    addObject(cyl(0.045, 0.03, 0.8, 5, COL.trunk),
+      mul(g, trs(sd * 0.68, 1.68, 0, 0, 0, sd * 1.42)), { detail: true });
+    addObject(cyl(0.03, 0.02, 0.3, 4, COL.trunk),
+      mul(g, trs(sd * 0.98, 1.9, 0.02, 0, 0, sd * 0.85)), { detail: true });
+    addObject(cyl(0.03, 0.02, 0.26, 4, COL.trunk),
+      mul(g, trs(sd * 1.06, 1.86, -0.02, 0, 0, sd * 1.95)), { detail: true });
+    // mitten
+    addObject(sphere(0.095, 5, 4, COL.collar), mul(g, trs(sd * 1.06, 1.74, 0, 0, 0, 0, 1.15, 1, 1)), { detail: true });
+  }
+  // scarf: a ring plus two striped tails
   addObject(cyl(0.4, 0.4, 0.15, 12, COL.collar, mesh(), false), mul(g, trs(0, 1.85, 0, 0, 0, 0)));
+  addObject(cyl(0.41, 0.41, 0.055, 12, COL.ribbon), mul(g, trs(0, 1.9, 0, 0, 0, 0)), { detail: true });
+  for (const [dx, len, ry] of [[0.16, 0.5, 0.2], [-0.1, 0.62, -0.25]]) {
+    addObject(box(0.17, len, 0.09, COL.collar), mul(g, trs(dx, 1.62 - len * 0.4, 0.36, 0.12, ry, 0.05)), { detail: true });
+    addObject(box(0.175, 0.07, 0.095, COL.ribbon), mul(g, trs(dx, 1.5 - len * 0.35, 0.37, 0.12, ry, 0.05)), { detail: true });
+  }
+  // hat band
+  addObject(cyl(0.275, 0.275, 0.07, 12, COL.collar), mul(g, trs(0, 2.58, 0, 0, 0, 0)), { detail: true });
   shadows.push([x, z, 1.1]);
+  tagProp(o0, id);
+  addPick("snowman", id, [x, 1.2 * sc, z], 1.45 * sc, "the snowman");
 }
 
 /* ============================== PINES =============================== */
-function buildPine(x, z, sc, tint) {
+function buildPine(x, z, sc, tint, lit) {
+  const o0 = objects.length, id = nextProp();
   const g = trs(x, 0, z, 0, rnd(0.6, -0.6), 0, sc, sc, sc);
   addObject(cyl(0.18, 0.26, 1.1, 8, COL.trunk), mul(g, trs(0, 0.55, 0, 0, 0, 0)), { far: true });
   for (let i = 0; i < 3; i++) {
     const k = i / 2;
-    addObject(cone(1.15 - k * 0.42, 1.5 - k * 0.2, 10, tint || COL.green1),
+    const r = 1.15 - k * 0.42, hh = 1.5 - k * 0.2;
+    addObject(cone(r, hh, 10, tint || COL.green1),
       mul(g, trs(0, 1.15 + i * 0.72, 0, 0, 0, 0)), { far: true });
+    // snow on the branches
+    addObject(cone(r * 1.05, hh * 0.20, 10, COL.snowCap),
+      mul(g, trs(0, 1.15 + i * 0.72 - hh * 0.38, 0, 0, 0, 0)), { far: true, detail: true });
   }
+  if (lit) addGarland(spiral(g, 1.35, 2.95, y => Math.max(0.18, (1.9 - (y - 1.35) * 0.72)), 3.2, 26),
+                      lit === 2 ? [255, 176, 210] : [255, 216, 150], Math.random() * 3);
   if (sc > 0.7) shadows.push([x, z, 1.0 * sc]);
+  tagProp(o0, id);
+  if (lit) addPick("pine", id, [x, 1.75 * sc, z], 1.25 * sc, "the little tree");
 }
 
 /* ============================= REINDEER ============================= */
 function buildReindeer(x, z, sc = 1) {
+  const o0 = objects.length, id = nextProp();
   const g = trs(x, 0, z, 0, -0.5, 0, sc, sc, sc);
   const FAR = { far: true };
   const fur = [140, 96, 62], dark = [104, 68, 44], belly = [206, 176, 140];
@@ -1518,7 +1716,13 @@ function buildReindeer(x, z, sc = 1) {
   for (const s of [-1, 1]) {
     addObject(cyl(0.035, 0.02, 0.5, 5, [214, 196, 168]), mul(head, trs(0.02, 0.22, s * 0.13, s * 0.45, 0, 0.2)), { detail: true });
   }
+  // brass bell on a red ribbon round the neck, and snow on the back
+  addObject(sphere(0.08, 6, 4, COL.gold), mul(head, trs(-0.34, -0.26, 0, 0, 0, 0)), { detail: true });
+  addObject(box(0.3, 0.06, 0.3, COL.collar), mul(head, trs(-0.34, -0.16, 0, 0, 0.4, 0)), { detail: true });
+  addObject(sphere(0.3, 7, 5, COL.snowCap), mul(g, trs(-0.1, 1.72, 0, 0, 0, 0, 1.5, 0.22, 0.7)), { detail: true });
   shadows.push([x, z, 1.1]);
+  tagProp(o0, id);
+  addPick("reindeer", id, [x, 1.7 * sc, z], 1.4 * sc, "the reindeer");
 }
 
 /* ======================= MORE CHRISTMAS PROPS ======================= */
@@ -1526,6 +1730,7 @@ function buildReindeer(x, z, sc = 1) {
    drop them automatically while good phones get the full festive clutter */
 
 function buildGingerbread(x, z, sc = 1) {
+  const o0 = objects.length, id = nextProp();
   const g = trs(x, 0, z, 0, 0.5, 0, sc, sc, sc);
   const F = { far: true };
   const dough = [176, 122, 78], icing = [250, 244, 236];
@@ -1543,9 +1748,12 @@ function buildGingerbread(x, z, sc = 1) {
     addObject(sphere(0.055, 5, 3, i % 2 ? COL.berry : COL.white), mul(g, trs(i * 0.22, 0.94, 0.42, 0, 0, 0)), F);
   }
   shadows.push([x, z, 1.2]);
+  tagProp(o0, id);
+  addPick("gingerbread", id, [x, 0.6 * sc, z], 1.3 * sc, "the gingerbread house");
 }
 
 function buildCandyCane(x, z, sc = 1, lean = 0.28) {
+  const o0 = objects.length, id = nextProp();
   const g = trs(x, 0, z, 0, 0.3, lean, sc, sc, sc);
   const F = { far: true };
   addObject(cyl(0.07, 0.07, 1.05, 7, COL.white), mul(g, trs(0, 0.52, 0, 0, 0, 0)), F);
@@ -1558,10 +1766,14 @@ function buildCandyCane(x, z, sc = 1, lean = 0.28) {
     addObject(sphere(0.075, 5, 4, i === 2 ? COL.collar : COL.white),
       mul(g, trs(0.1 + Math.sin(a) * 0.13, 1.04 + Math.cos(a) * 0.13, 0, 0, 0, 0)), F);
   }
+  addObject(cyl(0.2, 0.24, 0.06, 8, COL.snowCap), mul(g, trs(0, 0.03, 0, 0, 0, 0)), F);
   shadows.push([x, z, 0.55]);
+  tagProp(o0, id);
+  addPick("cane", id, [x, 0.7 * sc, z], 0.85 * sc, "the candy cane");
 }
 
 function buildStockingPile(x, z, sc = 1) {
+  const o0 = objects.length, id = nextProp();
   const g = trs(x, 0, z, 0, -0.35, 0, sc, sc, sc);
   const F = { far: true };
   addObject(box(1.0, 0.34, 0.6, [150, 96, 60]), mul(g, trs(0, 0.17, 0, 0, 0, 0)), F);
@@ -1570,10 +1782,14 @@ function buildStockingPile(x, z, sc = 1) {
     addObject(sphere(0.13, 5, 4, col), mul(g, trs(dx + 0.09, 0.5, 0.02, 0, 0, 0.5)), F);
     addObject(box(0.22, 0.08, 0.18, COL.white), mul(g, trs(dx, 0.3, 0, 0, 0.2, 0)), F);
   }
+  addObject(box(1.06, 0.04, 0.66, COL.snowCap), mul(g, trs(0, 0.36, 0, 0, 0, 0)), F);
   shadows.push([x, z, 0.9]);
+  tagProp(o0, id);
+  addPick("stocking", id, [x, 0.35 * sc, z], 1.0 * sc, "the stockings");
 }
 
 function buildSled(x, z, sc = 1) {
+  const o0 = objects.length, id = nextProp();
   const g = trs(x, 0, z, 0, -0.9, 0, sc, sc, sc);
   const F = { far: true };
   addObject(box(1.0, 0.08, 0.42, COL.wood), mul(g, trs(0, 0.24, 0, 0, 0, 0)), F);
@@ -1582,7 +1798,10 @@ function buildSled(x, z, sc = 1) {
     addObject(box(0.86, 0.05, 0.05, COL.metal), mul(g, trs(0, 0.06, sx * 0.18, 0, 0, 0)), F);
     addObject(cyl(0.03, 0.03, 0.2, 5, COL.metal), mul(g, trs(-0.4, 0.15, sx * 0.18, 0, 0, 0)), F);
   }
+  addObject(box(1.02, 0.05, 0.44, COL.snowCap), mul(g, trs(0, 0.29, 0, 0, 0, 0)), F);
   shadows.push([x, z, 0.8]);
+  tagProp(o0, id);
+  addPick("sled", id, [x, 0.35 * sc, z], 1.1 * sc, "the sled");
 }
 
 function buildRocks(x, z, sc = 1) {
@@ -1594,17 +1813,29 @@ function buildRocks(x, z, sc = 1) {
 }
 
 function buildLamppost(x, z, sc = 1) {
+  const o0 = objects.length, id = nextProp();
   const g = trs(x, 0, z, 0, 0.4, 0, sc, sc, sc);
+  addObject(cyl(0.26, 0.32, 0.16, 8, COL.wood), mul(g, trs(0, 0.08, 0, 0, 0, 0)));
   addObject(cyl(0.1, 0.14, 2.5, 7, COL.hat), mul(g, trs(0, 1.25, 0, 0, 0, 0)));
   addObject(box(0.42, 0.1, 0.42, COL.hat), mul(g, trs(0, 2.55, 0, 0, 0, 0)));
   addObject(box(0.3, 0.36, 0.3, [255, 226, 168], mesh()), mul(g, trs(0, 2.74, 0, 0, 0, 0)), { glow: true });
   addObject(cone(0.3, 0.24, 7, COL.hat), mul(g, trs(0, 3.0, 0, 0, 0.3, 0)));
   addObject(sphere(0.12, 5, 4, COL.snow), mul(g, trs(0, 3.14, 0, 0, 0, 0)), { far: true });
+  // four glass panes in dark frames, so the lamp reads as glass
+  for (const [dx, dz, ry] of [[0, 0.16, 0], [0, -0.16, 0], [0.16, 0, Math.PI / 2], [-0.16, 0, Math.PI / 2]]) {
+    addObject(box(0.26, 0.3, 0.02, [255, 240, 200], mesh()), mul(g, trs(dx, 2.74, dz, 0, ry, 0)), { glow: true });
+  }
+  for (const [dx, dz] of [[-0.15, -0.15], [0.15, -0.15], [0.15, 0.15], [-0.15, 0.15]]) {
+    addObject(box(0.035, 0.42, 0.035, COL.hat), mul(g, trs(dx, 2.74, dz, 0, 0, 0)), { far: true, detail: true });
+  }
   treeLights.push({ p: [x, 2.74 * sc, z], c: [255, 226, 168], ph: 1.2, s: 2.2 });
   shadows.push([x, z, 0.7]);
+  tagProp(o0, id);
+  addPick("lamp", id, [x, 2.0 * sc, z], 1.05 * sc, "the lamp post");
 }
 
 function buildWreath(x, z, sc = 1) {
+  const o0 = objects.length, id = nextProp();
   const g = trs(x, 0, z, 0, -0.3, 0, sc, sc, sc);
   addObject(cyl(0.08, 0.1, 1.3, 6, COL.trunk), mul(g, trs(0, 0.65, 0, 0, 0, 0)), { far: true });
   const ring = mul(g, trs(0, 1.45, 0, 0.12, 0, 0));
@@ -1614,10 +1845,19 @@ function buildWreath(x, z, sc = 1) {
       mul(ring, trs(Math.cos(a) * 0.3, Math.sin(a) * 0.3, 0, 0, 0, 0)), { far: true });
   }
   addObject(sphere(0.1, 5, 3, COL.berry), mul(ring, trs(0, -0.32, 0.06, 0, 0, 0)), { far: true });
+  for (let i = 0; i < 3; i++) {
+    const a = 0.6 + i * 2.1;
+    addObject(sphere(0.07, 5, 3, COL.berry), mul(ring, trs(Math.cos(a) * 0.3, Math.sin(a) * 0.3, 0.05, 0, 0, 0)), { far: true, detail: true });
+    addObject(sphere(0.06, 5, 3, COL.gold), mul(ring, trs(Math.cos(a + 0.9) * 0.3, Math.sin(a + 0.9) * 0.3, 0.05, 0, 0, 0)), { far: true, detail: true });
+  }
+  addObject(box(0.34, 0.06, 0.1, COL.ribbon), mul(g, trs(0, 1.14, 0.02, 0, 0, 0.4)), { far: true, detail: true });
   shadows.push([x, z, 0.6]);
+  tagProp(o0, id);
+  addPick("wreath", id, [x, 1.45 * sc, z], 0.95 * sc, "the wreath");
 }
 
 function buildPresentPile(x, z, sc = 1) {
+  const o0 = objects.length, id = nextProp();
   const g = trs(x, 0, z, 0, 0.8, 0, sc, sc, sc);
   const F = { far: true };
   const spots = [[0, 0, 0.44, COL.gift1], [0.5, 0.1, 0.32, COL.gift3], [-0.36, 0.22, 0.28, COL.gift2], [0.04, 0.02, 0.26, COL.gift2]];
@@ -1627,8 +1867,15 @@ function buildPresentPile(x, z, sc = 1) {
     addObject(box(sz, sz * 0.9, sz, col), mul(g, trs(dx, y, dz, 0, i * 0.7, 0)), F);
     addObject(box(sz * 0.16, sz * 0.94, sz * 1.02, COL.ribbon), mul(g, trs(dx, y, dz, 0, i * 0.7, 0)), F);
     addObject(box(sz * 0.34, sz * 0.12, sz * 0.34, COL.ribbon), mul(g, trs(dx, y + sz * 0.45, dz, 0.2, i, 0)), F);
+    for (const sd of [-1, 1]) {
+      addObject(sphere(sz * 0.16, 5, 3, COL.ribbon),
+        mul(g, trs(dx + sd * sz * 0.16, y + sz * 0.5, dz, 0, i * 0.7, sd * 0.5, 1.2, 0.7, 0.8)), F);
+    }
+    addObject(box(sz * 0.9, sz * 0.045, sz * 0.9, COL.snowCap), mul(g, trs(dx, y + sz * 0.43, dz, 0, i * 0.7, 0)), F);
   }
   shadows.push([x, z, 1.3]);
+  tagProp(o0, id);
+  addPick("presents", id, [x, 0.5 * sc, z], 1.5 * sc, "the presents");
 }
 
 /* ============================= SANTA'S SLEIGH ======================= */
@@ -1706,6 +1953,7 @@ function buildSanta() {
 const WORLD_R = 26;
 
 function buildCabin(x, z, ry, sc, wallCol) {
+  const o0 = objects.length, id = nextProp();
   const g = trs(x, 0, z, 0, ry, 0, sc, sc, sc);
   const F = { far: true };
   const snow = COL.snow, woodC = wallCol || [132, 92, 62];
@@ -1726,13 +1974,40 @@ function buildCabin(x, z, ry, sc, wallCol) {
   for (const sd of [-1, 1]) {
     addObject(box(0.5, 0.44, 0.06, [255, 214, 150], mesh()),
       mul(g, trs(sd * 0.82, 1.05, 1.12, 0, 0, 0)), { far: true, glow: true });
+    // white window frame with a cross bar — reads as a home, not a box
+    addObject(box(0.6, 0.06, 0.07, COL.snowCap), mul(g, trs(sd * 0.82, 1.3, 1.14, 0, 0, 0)), { far: true, detail: true });
+    addObject(box(0.6, 0.06, 0.07, COL.snowCap), mul(g, trs(sd * 0.82, 0.8, 1.14, 0, 0, 0)), { far: true, detail: true });
+    addObject(box(0.06, 0.5, 0.07, COL.snowCap), mul(g, trs(sd * 0.82, 1.05, 1.14, 0, 0, 0)), { far: true, detail: true });
+  }
+  // icicles hanging off the eaves
+  for (const [ix, il] of [[-1.1, 0.34], [-0.45, 0.22], [0.5, 0.3], [1.15, 0.2]]) {
+    addObject(cone(0.055, il, 5, COL.ice), mul(g, trs(ix, 1.95 - il * 0.5, 1.02, Math.PI, 0, 0)), { far: true, detail: true });
+  }
+  // a wreath on the door, and a brass knob
+  addObject(sphere(0.16, 6, 4, COL.green3), mul(g, trs(0, 0.68, 1.18, 0, 0, 0, 1, 1, 0.5)), { far: true, detail: true });
+  addObject(sphere(0.055, 5, 3, COL.berry), mul(g, trs(0, 0.62, 1.22, 0, 0, 0)), { far: true, detail: true });
+  addObject(sphere(0.05, 5, 4, COL.gold), mul(g, trs(0.17, 0.46, 1.18, 0, 0, 0)), { far: true, detail: true });
+  // a stack of firewood by the wall
+  for (let i = 0; i < 4; i++) {
+    addObject(cyl(0.08, 0.08, 0.62, 6, COL.trunk),
+      mul(g, trs(-1.5, 0.1 + (i % 2) * 0.15, 0.55 + (i >> 1) * 0.2, 0, 0, Math.PI / 2)), { far: true, detail: true });
   }
   // chimney with a snow cap
   addObject(box(0.34, 1.0, 0.34, [110, 84, 70]), mul(g, trs(0.82, 2.45, -0.42, 0, 0, 0)), F);
   addObject(box(0.4, 0.1, 0.4, snow), mul(g, trs(0.82, 2.98, -0.42, 0, 0, 0)), F);
   // a warm light spilling out
   treeLights.push({ p: xform(g, [0, 1.05, 1.2]), c: [255, 206, 150], ph: Math.random() * TAU, s: 2.1 });
+  // a string of lights along the front eave
+  const eave = [];
+  for (let i = 0; i <= 8; i++) {
+    const t2 = i / 8;
+    eave.push(xform(g, [-1.35 + t2 * 2.7, 2.32 - Math.sin(t2 * Math.PI) * 0.16, 1.02]));
+  }
+  addGarland(eave, [255, 198, 132], Math.random() * 3);
+  smokeStacks.push({ p: xform(g, [0.82, 3.06, -0.42]), ph: Math.random() * 4 });
   shadows.push([x, z, 1.9 * sc]);
+  tagProp(o0, id);
+  addPick("cabin", id, [xform(g, [0, 1.4, 0.6])[0], 1.4 * sc, xform(g, [0, 1.4, 0.6])[2]], 2.3 * sc, "the cabin");
 }
 
 function buildMountain(x, z, r, h, tint) {
@@ -1773,7 +2048,8 @@ function buildWorld() {
     for (let i = 0; i < 3; i++) {
       const px = cx + rnd(2.4, -2.4), pz = cz + rnd(2.4, -2.4);
       if (Math.hypot(px - 0.8, pz - 2.55) < 4) continue;      // keep the pup's foreground clear
-      buildPine(px, pz, rnd(1.5, 0.85), i % 2 ? COL.green1 : COL.green2);
+      buildPine(px, pz, rnd(1.5, 0.85), i % 2 ? COL.green1 : COL.green2,
+                i === 0 && Math.random() < 0.45 ? (Math.random() < 0.5 ? 1 : 2) : 0);
     }
   }
   // --- cabins ---
@@ -1806,11 +2082,14 @@ function buildWorld() {
   buildRocks(14.6, -2.4, 1.15);
 
   // --- the signpost by the start, so you know you can wander ---
+  const so0 = objects.length, sid = nextProp();
   const sp = trs(1.9, 0, 4.4, 0, -0.5, 0, 1, 1, 1);
   addObject(box(0.12, 1.7, 0.12, COL.wood), mul(sp, trs(0, 0.85, 0, 0, 0, 0)));
   addObject(box(1.1, 0.34, 0.08, COL.wood), mul(sp, trs(0.3, 1.5, 0, 0, 0, 0.12)));
   addObject(box(1.1, 0.06, 0.1, COL.snow), mul(sp, trs(0.3, 1.68, 0, 0, 0, 0.12)));
   shadows.push([1.9, 4.4, 0.7]);
+  tagProp(so0, sid);
+  addPick("sign", sid, [1.9, 1.1, 4.4], 1.0, "the sign post");
 }
 
 /* ============================ SCENE BUILD =========================== */
@@ -1818,6 +2097,10 @@ function buildScene() {
   objects.length = 0;
   treeLights.length = 0;
   shadows.length = 0;
+  garlands.length = 0;
+  smokeStacks.length = 0;
+  pickables.length = 0;
+  propSeq = 0;
   dog.parts.length = 0;
 
   buildDog();
@@ -1841,9 +2124,9 @@ function buildScene() {
   buildSanta();
   buildWorld();
 
-  buildPine(-4.6, -5.0, 1.15, COL.green1);
-  buildPine(5.2, -5.6, 1.0, COL.green1);
-  buildPine(-5.4, -1.8, 0.85, COL.green2);
+  buildPine(-4.6, -5.0, 1.15, COL.green1, 1);
+  buildPine(5.2, -5.6, 1.0, COL.green1, 2);
+  buildPine(-5.4, -1.8, 0.85, COL.green2, 1);
   buildPine(5.9, -1.9, 0.72, COL.green2);
   buildPine(-7.0, -7.0, 0.9, COL.green1);
   buildPine(7.2, -7.4, 0.85, COL.green1);
@@ -1856,15 +2139,60 @@ function buildScene() {
 }
 
 /* ------------------------ glow points pass -------------------------- */
+let hoverPick = null;          // the prop under the cursor, if any
 function drawLights(t, cf) {
+  const flare = t < lightFlare ? 1 : 0;
+
+  /* ---- strings of lights: a faint wire, then bulbs chasing along it ---- */
+  ctx.globalCompositeOperation = "lighter";
+  for (const gl of garlands) {
+    const pts = gl.pts;
+    let prev = null;
+    ctx.strokeStyle = "rgba(" + gl.col[0] + "," + gl.col[1] + "," + gl.col[2] + ",0.20)";
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    for (let i = 0; i < pts.length; i++) {
+      const p = projP(cf, pts[i]);
+      if (!p) { prev = null; continue; }
+      if (prev) { ctx.moveTo(prev[0], prev[1]); ctx.lineTo(p[0], p[1]); }
+      prev = p;
+    }
+    ctx.stroke();
+    for (let i = 0; i < pts.length; i += 2) {
+      const p = projP(cf, pts[i]);
+      if (!p) continue;
+      const chase = 0.45 + 0.55 * Math.sin(t * 3.6 - i * 0.55 + gl.ph);
+      if (chase < 0.12) continue;
+      const sz = Math.min(15, 74 / Math.max(2, p[2])) * (1 + flare * 0.5);
+      ctx.globalAlpha = (0.20 + 0.42 * chase) * (1 + flare * 0.4);
+      ctx.drawImage(tintedGlow(gl.col), p[0] - sz, p[1] - sz, sz * 2, sz * 2);
+    }
+  }
+  ctx.globalAlpha = 1;
+  ctx.globalCompositeOperation = "source-over";
+
+  /* ---- the fairy lights and lamp halos ---- */
   for (const L of treeLights) {
     const p = projP(cf, L.p);
     if (!p) continue;
     const tw = 0.62 + 0.38 * Math.sin(t * 2.1 + L.ph);
-    const sz = (10 + tw * 9) * L.s * (7 / Math.max(1, p[2])) * 1.9;
-    blob(p[0], p[1], sz * 1.8, L.c, 0.20 * tw);
+    const sz = (10 + tw * 9) * L.s * (7 / Math.max(1, p[2])) * 1.9 * (1 + flare * 0.45);
+    blob(p[0], p[1], sz * 1.8, L.c, 0.20 * tw * (1 + flare * 0.6));
     blob(p[0], p[1], sz * 0.55, [255, 250, 235], 0.55 * tw);
   }
+
+  /* ---- chimney smoke, drifting up and to the side ---- */
+  for (const st of smokeStacks) {
+    for (let i = 0; i < 3; i++) {
+      const age = (t * 0.22 + i * 0.34 + st.ph * 0.1) % 1;
+      const p = projP(cf, [st.p[0] + Math.sin(age * 3.4 + st.ph) * 0.7 + age * 0.5,
+                           st.p[1] + age * 3.2, st.p[2] + Math.cos(age * 2.6 + st.ph) * 0.4]);
+      if (!p) continue;
+      const r = (0.5 + age * 1.5) * cf.focal / Math.max(2, p[2]);
+      blob(p[0], p[1], r, [206, 214, 238], 0.16 * (1 - age) * (1 - age));
+    }
+  }
+
   // santa's sleigh glow
   if (santa.on) {
     const sp = santaPos();
@@ -1881,8 +2209,31 @@ function drawLights(t, cf) {
     const p = projP(cf, xform(starMeshObj.world, [0, 0, 0]));
     if (p) {
       const pulse = 0.75 + 0.25 * Math.sin(t * 1.7);
-      blob(p[0], p[1], 54 * pulse, [255, 226, 150], 0.34);
+      blob(p[0], p[1], 54 * pulse * (1 + flare * 0.5), [255, 226, 150], 0.34 + flare * 0.2);
       blob(p[0], p[1], 18 * pulse, [255, 250, 220], 0.6);
+    }
+  }
+
+  /* ---- "you can tap this" marker under the cursor ---- */
+  if (hoverPick) {
+    const p = projP(cf, hoverPick.p);
+    if (p) {
+      const rr = Math.max(16, Math.min(70, hoverPick.r * cf.focal / Math.max(1, p[2])));
+      const puls = 0.55 + 0.45 * Math.sin(t * 5);
+      ctx.globalCompositeOperation = "lighter";
+      ctx.strokeStyle = "rgba(255,236,190," + (0.25 + puls * 0.35).toFixed(2) + ")";
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.ellipse(p[0], p[1], rr, rr * 0.42, 0, 0, TAU);
+      ctx.stroke();
+      ctx.globalCompositeOperation = "source-over";
+      if (hoverPick.tip) {
+        ctx.font = "600 11px ui-sans-serif, system-ui, sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillStyle = "rgba(255,242,215,.9)";
+        ctx.fillText(hoverPick.tip, p[0], p[1] - rr * 0.42 - 14);
+        ctx.textAlign = "left";
+      }
     }
   }
 }
@@ -2643,6 +2994,94 @@ function lanternNow() {
   toast("a wish is on its way 🏮");
 }
 
+/* ========================= TAP THE PROPS ============================ */
+/* Every prop worth touching registered itself while the world was built;
+   one tap picks the nearest of them under the finger and sets it off. */
+function pickAt(x, y) {
+  const cf = cameraFrame();
+  let best = null, bestScore = 1e9;
+  for (const pk of pickables) {
+    const p = projP(cf, pk.p);
+    if (!p || p[2] > 34) continue;
+    const rr = Math.max(24, Math.min(260, pk.r * cf.focal / Math.max(1, p[2])));
+    const d = Math.hypot(p[0] - x, p[1] - y);
+    if (d > rr) continue;
+    // how dead-centre the tap is matters more than raw depth, so a small
+    // prop in front of a big one still wins when you aim at it
+    const score = d / rr + p[2] * 0.004;
+    if (score < bestScore) { bestScore = score; best = pk; }
+  }
+  return best;
+}
+function boingProp(id, amp) {
+  for (const o of objects) if (o.prop === id) { o.boingAt = clock; o.boingA = amp; }
+}
+function propScreen(pk) {
+  const p = projP(cameraFrame(), pk.p);
+  return p ? [p[0], p[1], p[2]] : [W * 0.5, H * 0.5, 12];
+}
+function sfxBell(n) {
+  if (!ensureAudio()) return;
+  const c = audio.ctx;
+  for (let i = 0; i < (n || 3); i++) {
+    playTone(1568 * (1 + (i % 2) * 0.5), c.currentTime + i * 0.1, 0.42, "sine", 0.045, 0);
+  }
+}
+function snowPuff(sx, sy, power) {
+  burst(sx, sy, [236, 246, 255], power, { speed: 130, grav: 210, flash: false, mono: true });
+}
+function reactPick(pk) {
+  const [sx, sy] = propScreen(pk);
+  switch (pk.kind) {
+    case "tree":
+      boingProp(pk.prop, 0.075);
+      lightFlare = clock + 3.4;
+      for (let i = 0; i < 16; i++) {
+        addSpark(sx + rnd(90, -90), sy + rnd(40, -130), rnd(45, -45), rnd(30, -50),
+                 rnd(1.7, 0.8), pick([[255, 226, 150], [255, 170, 205], [200, 240, 255]]), rnd(2.8, 1.3), 60);
+      }
+      chime(); toast("the tree lights up ✨"); break;
+    case "snowman":
+      boingProp(pk.prop, 0.18);
+      snowPuff(sx, sy, 0.7);
+      sfxCrunch(); toast("he wobbles 🥕"); break;
+    case "cabin":
+      boingProp(pk.prop, 0.05);
+      burst(sx, sy - 18, [255, 206, 150], 0.5, { speed: 95, flash: false });
+      chime(); toast("someone's home 🏠"); break;
+    case "gift": case "presents":
+      boingProp(pk.prop, 0.14);
+      throwConfetti(20, sx, sy - 12);
+      chime(); toast("a present for you 🎁"); break;
+    case "lantern":
+      boingProp(pk.prop, 0.11);
+      burst(sx, sy, [255, 214, 150], 0.55, { speed: 110, flash: false });
+      chime(); toast("warm and bright 🏮"); break;
+    case "lamp":
+      burst(sx, sy - 14, [255, 236, 180], 0.45, { speed: 80, flash: false });
+      chime(); toast("let there be light 💡"); break;
+    case "reindeer":
+      boingProp(pk.prop, 0.13);
+      for (let i = 0; i < 6; i++) spawnSpark(sx + rnd(20, -20), sy - 10 + rnd(14, -14), 1);
+      sfxBell(3); toast("jingle, jingle 🔔"); break;
+    case "sled":
+      boingProp(pk.prop, 0.15);
+      sfxNoise(0.3, 1100, 1.1, 0.12, "bandpass");
+      toast("whoosh — the sled is ready 🛷"); break;
+    case "sign":
+      boingProp(pk.prop, 0.17);
+      sfxCrunch(); toast("this way to the new year 🪧"); break;
+    case "pine":
+      boingProp(pk.prop, 0.06);
+      snowPuff(sx, sy, 0.55);
+      sfxCrunch(); toast("snow slides off the branches 🌲"); break;
+    default:
+      boingProp(pk.prop, 0.12);
+      for (let i = 0; i < 8; i++) spawnSpark(sx + rnd(18, -18), sy + rnd(14, -14), 1);
+      chime(); toast("✨");
+  }
+}
+
 /* ============================ TAP THE WORLD ========================= */
 let tapT = 0, tapX = 0, tapY = 0, tapMoved = 0;
 function bindWorldTaps() {
@@ -2662,11 +3101,25 @@ function bindWorldTaps() {
     if (x < 0 || y < 0 || x > W || y > H) return;
     if (hitDog(x, y)) {
       petPup();
-    } else if (y < H * 0.62) {
+      return;
+    }
+    const pk = pickAt(x, y);
+    if (pk) { reactPick(pk); return; }
+    if (y < H * 0.62) {
       launchFirework(x, y, pick(FW_COLS), { burst: { speed: 200 } });
       spawnSpark(x, y, 8);
     }
   });
+  // on a desktop, point out what can be touched
+  sc.addEventListener("pointermove", e => {
+    if (e.pointerType !== "mouse") return;
+    const r = cvs.getBoundingClientRect();
+    const x = e.clientX - r.left, y = e.clientY - r.top;
+    const inside = x >= 0 && y >= 0 && x <= W && y <= H;
+    hoverPick = inside ? pickAt(x, y) : null;
+    cvs.style.cursor = hoverPick ? "pointer" : "";
+  }, { passive: true });
+  sc.addEventListener("pointerleave", () => { hoverPick = null; });
   // sparkle trail while moving
   sc.addEventListener("pointermove", e => {
     if (e.pointerType === "mouse" && Math.random() < 0.35) {
@@ -3152,7 +3605,7 @@ function callPup() {
   dog.excited = 1.4;
   sfxBark(1.06);
   sayWoof("coming! 🐾");
-  showPanel(2);
+  /* the card stays where it is — calling the pup is not a step towards sharing */
 }
 function cycleMusic() {
   if (!audio.on) { startMusic(state.track || 0); toast("playing: " + TRACKS[audio.track].name); }
@@ -3304,5 +3757,5 @@ function saveForm() {
 })();
 </script>
 <script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"1954b47c125f43f8b4338b3c4f804e4f","spa":2}' crossorigin="anonymous"></script>
-<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a708265fda0579ee',t:'MTc5ODM3MjY2OQ=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a708265fda0579ee',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a7084cc63f094015',t:'MTc5ODM3NDI0Mg=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a7084cc63f094015',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
 </html>
