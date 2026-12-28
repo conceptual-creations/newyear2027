@@ -806,8 +806,14 @@ const quality = { level: 2, fpsAcc: 0, fpsN: 0, lastChange: 0, bad: 0 };
    its widest, so this reaches the furthest mountain on every tier — weaker
    phones give up supersampling and the little detail props instead, never the
    world itself. */
+/* ---- FULL COST TEST SWITCH ------------------------------------------------
+   Add ?full=1 (or ?max=1) to the URL and the page renders everything, at full
+   expense, with nothing stripped on any device: top tier, maximum supersampling,
+   every detail part, every face (no sub-pixel cull) and no draw distance at all.
+   It is off unless you ask for it, because it is slow on purpose. */
+const FULL_COST = true;   /* index-full.html: the ?full=1 test build, always on */
 let VIEW_FAR = 320;
-function viewFar() { return 320; }
+function viewFar() { return FULL_COST ? 1e6 : 320; }
 
 /* the 3D backdrop is soft & dreamy — rendering it below device pixel ratio is
    invisible but saves a huge amount of fill rate on phones */
@@ -817,9 +823,11 @@ function viewFar() { return 320; }
    Phones already have 2-3x screens, so they stay at their native density. */
 let ssNow = (typeof window !== "undefined" && window.innerWidth < 480) ? 1.0 : 1.5;
 const SS_MIN = 1.0, SS_MAX = 1.62;
+if (typeof FULL_COST !== "undefined" && FULL_COST) ssNow = SS_MAX;   // ?full=1: no sharpness given up
 function renderScale() {
   const base = baseDPR();                       // already capped per device
-  const want = quality.level >= 2 ? Math.max(base, ssNow)
+  const want = FULL_COST ? Math.max(base, SS_MAX)
+             : quality.level >= 2 ? Math.max(base, ssNow)
              : quality.level === 1 ? Math.max(base, Math.min(ssNow, 1.15))
              : Math.max(base * 0.90, 0.90);
   return want / base;
@@ -1262,8 +1270,8 @@ function drawFloorPool(cf, t) {
 }
 
 function drawDanceFloor(cf, t) {
-  if (quality.level === 0) { drawFloorPool(cf, t); return; }
-  const lite = quality.level < 2;
+  if (quality.level === 0 && !FULL_COST) { drawFloorPool(cf, t); return; }
+  const lite = quality.level < 2 && !FULL_COST;
   const N = lite ? 10 : 14;
   const rot = t * 0.085;
   const shift = Math.floor(t * 0.55);
@@ -1305,7 +1313,7 @@ function drawDanceFloor(cf, t) {
 function drawBeams(cf, t) {
   const bp = projP(cf, [FLOOR_C[0], 0.06, FLOOR_C[1]]);
   if (!bp) return;
-  const N = quality.level === 0 ? 2 : 6;   // still shafts from the centre, just fewer
+  const N = (quality.level === 0 && !FULL_COST) ? 2 : 6;   // still shafts from the centre, just fewer
   ctx.globalCompositeOperation = "lighter";
   for (let i = 0; i < N; i++) {
     const ang = t * (0.19 + i * 0.013) + (i / N) * TAU;
@@ -1354,7 +1362,7 @@ function drawScene(t, cf) {
 
   for (const obj of objects) {
     // the pup keeps every one of his parts on every tier: he is the point
-    if (obj.detail && quality.level < 2 && !obj.hero) continue;
+    if (!FULL_COST && obj.detail && quality.level < 2 && !obj.hero) continue;
     let world;
     if (obj.part) {
       const local = typeof obj.part.local === "function" ? obj.part.local(t) : obj.part.local;
@@ -1400,7 +1408,7 @@ function drawScene(t, cf) {
       const bd = -(bvx * cf.dir[0] + bvy * cf.dir[1] + bvz * cf.dir[2]);
       // distance fog-out: a big world needs a draw distance, and weaker
       // phones get a shorter one
-      if (bd > VIEW_FAR + obj.mesh.rad) continue;
+      if (!FULL_COST && bd > VIEW_FAR + obj.mesh.rad) continue;
       const rad = obj.mesh.rad * Math.max(Math.abs(world[0]), Math.abs(world[5]), Math.abs(world[10])) + 0.35;
       if (bd < -rad) continue;
       const bx2 = bvx * cf.right[0] + bvy * cf.right[1] + bvz * cf.right[2];
@@ -1448,7 +1456,8 @@ function drawScene(t, cf) {
       const fArea = Math.abs((bx - ax) * (cy2 - ay) - (cx2 - ax) * (by - ay)) * 0.5;
       // (the pup is exempt — dropping his eyes and nose at distance is what
       // turned his head into a little cone on the horizon)
-      if (!obj.hero && fArea < (quality.level >= 2 ? 3.0 : 4.4) && AZ[a] > 11) continue;
+      // ?full=1 keeps every face, however small: nothing is culled by its size
+      if (!FULL_COST && !obj.hero && fArea < (quality.level >= 2 ? 3.0 : 4.4) && AZ[a] > 11) continue;
 
       // world-space normal
       const e1x = WX[b] - WX[a], e1y = WY[b] - WY[a], e1z = WZ[b] - WZ[a];
@@ -2580,8 +2589,9 @@ const FW_COLS = [
 ];
 
 /* how many particles we can afford right now (phones get the cheaper show) */
-function sparkBudget() { return quality.level >= 2 ? 520 : quality.level === 1 ? 340 : 200; }
-function fwScale() { return quality.level >= 2 ? 1 : quality.level === 1 ? 0.7 : 0.5; }
+/* ?full=1 tops these up too: the busiest possible particle show */
+function sparkBudget() { return FULL_COST ? 1100 : quality.level >= 2 ? 520 : quality.level === 1 ? 340 : 200; }
+function fwScale() { return FULL_COST ? 1 : quality.level >= 2 ? 1 : quality.level === 1 ? 0.7 : 0.5; }
 
 function addSpark(x, y, vx, vy, life, col, size, grav, glow) {
   /* the real budgeting happens in makeRoom(); this is only a hard backstop so a
@@ -2686,7 +2696,7 @@ function textPoints(lines, maxW, maxH) {
   const img = g.getImageData(0, 0, cw, ch).data;
   let filled = 0;
   for (let i = 3; i < img.length; i += 4) if (img[i] > 140) filled++;
-  const want = quality.level >= 2 ? 760 : quality.level === 1 ? 620 : 460;
+  const want = FULL_COST ? 1200 : quality.level >= 2 ? 760 : quality.level === 1 ? 620 : 460;
   const stride = clamp(Math.round(Math.sqrt(Math.max(1, filled) / want)), 2, 12);
   // the dots sit on the pitch, so they tile the letters instead of melting
   const dot = Math.max(1.5, stride * 0.50);
@@ -2807,7 +2817,7 @@ function drawFireworks(t) {
     ctx.fillStyle = s.css;
     const sz = s.size * (0.5 + k * 0.9);
     ctx.fillRect(s.x - sz, s.y - sz, sz * 2, sz * 2);
-    if (k > 0.45 && quality.level > 0) blobFast(s.x, s.y, sz * 5.5, s.col, 0.22 * k);
+    if (k > 0.45 && (quality.level > 0 || FULL_COST)) blobFast(s.x, s.y, sz * 5.5, s.col, 0.22 * k);
   }
   ctx.globalAlpha = 1;
   ctx.globalCompositeOperation = "source-over";
@@ -4594,7 +4604,12 @@ function wire() {
   if (cores <= 4 || mem <= 3) quality.level = 1;
   if (cores <= 2 || mem <= 2) quality.level = 0;
   if (!small && cores >= 8 && mem >= 6) quality.level = 2;
-  if (qPinned) { const q = parseInt(qm[1], 10); quality.level = q; }
+  if (qm) { const q = parseInt(qm[1], 10); quality.level = q; }
+  // ?full=1: top tier, pinned, nothing adaptive may take it away
+  if (FULL_COST) {
+    quality.level = 2; qPinned = true; window.__qPinned = true; window.__full = true;
+    ssNow = SS_MAX;
+  }
   parseURL();
   buildScene();
   resize();
@@ -4620,6 +4635,6 @@ function wire() {
   requestAnimationFrame(loop);
 })();
 </script>
-<script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"1954b47c125f43f8b4338b3c4f804e4f","spa":2}' crossorigin="anonymous"></script>
-<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a70f121efdcd2e2c',t:'MTc5ODQ0NTI0MA=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a70f121efdcd2e2c',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a70f1fdbab2ac678',t:'MTc5ODQ0NTgwMg=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a70f1fdbab2ac678',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script><script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"1954b47c125f43f8b4338b3c4f804e4f","spa":2}' crossorigin="anonymous"></script>
+</body>
 </html>
