@@ -190,15 +190,6 @@
     text-transform:uppercase; text-align:center; pointer-events:none}
   .hint b{color:var(--gold); font-weight:700}
 
-  /* the way back to the long wish if it was closed too quickly */
-  .againBtn{align-self:center; margin:0 0 8px;
-    background:linear-gradient(180deg,#ffffff20,#ffd98a14); color:#ffe9c4;
-    border:1px solid #ffd98a40; border-radius:999px; padding:5px 13px; font:inherit;
-    font-size:clamp(10px,1.05vw,12px); letter-spacing:.05em; cursor:pointer;
-    transition:background .18s, border-color .18s, transform .18s}
-  .againBtn:hover{background:linear-gradient(180deg,#ffffff2e,#ffd98a24);
-    border-color:#ffd98a80; transform:translateY(-1px)}
-
   /* the credit at the end of the card: quiet on purpose — small, lowercase and
      dim enough to disappear until you look for it */
   .credit{margin:9px 0 0; text-align:center; font-size:clamp(8px,.85vw,10px);
@@ -458,7 +449,6 @@
 
           <section class="pn" id="p-play">
             <p class="wish-text" id="wishText">May your year be warm, loud in the right places, and full of good company.</p>
-            <button class="againBtn" id="introBtn">💌 Read Again</button>
             <div class="grp">
               <span class="glab">the sky</span>
               <div class="row">
@@ -3069,25 +3059,16 @@ const SONGS = {
 
 /* ============================ APP STATE ============================= */
 const DEFAULT_WISHES = [
-  "May this New Year bring you happiness, good health, success, and countless beautiful moments. Wishing you a wonderful year ahead!",
-  "Wishing you 365 days of positivity, new opportunities, peaceful moments, and endless reasons to smile. Happy New Year!",
-  "May every new day bring something good into your life, and may all your little dreams turn into beautiful realities.",
-  "Here's to new beginnings, fresh hopes, beautiful memories, and a year filled with happiness. Have an amazing New Year!",
-  "May this year be kinder, brighter, and more beautiful than the last. Wishing you nothing but the best!",
-  "May happiness find you in unexpected ways, success follow your efforts, and peace stay with you throughout the year.",
-  "Wishing you a year full of good vibes, genuine people, memorable experiences, and moments that make your heart happy.",
-  "May the coming year open doors to wonderful opportunities and fill your life with everything you've been silently wishing for.",
+  "Happy New Year 2027! Wishing you health, happiness, and a smooth year ahead.",
+  "New year, fresh start—hope 2027 is kind to you and your family.",
+  "Happy New Year! May your coffee stay hot, your Wi-Fi stay strong, and your resolutions last longer than a week.",
+  "Goodbye 2026, hello 2027—same energy, slightly better timing.",
+  "Warmest wishes for a safe, healthy, and prosperous New Year 2027 to you and yours.",
+  "Thank you for being part of 2026—wishing you all the best in the year ahead.",
+  "May 2027 bring you steady progress, real rest, and the things you've been working toward.",
+  "Here's to leaving the heavy stuff behind and stepping into 2027 with clear heads and open doors.",
 ];
-const CARD_EMOJI = ["🎇", "🌤️", "🌱", "🎉", "🌷", "🍀", "💫", "🚪"];
-/* The long wish that greets everyone when the gift is opened — one string per
-   paragraph.  Empty on the general card, which uses the greeting written into
-   bigWish() below; tools/variant.py fills it for a card with its own letter. */
-const BIG_WISH = [
-  "✨ May this New Year bring unexpected happiness, beautiful surprises, peaceful moments, and countless little reasons to smile. May life take you to places you've always dreamed of, introduce you to beautiful experiences, and fill your days with moments that make your heart feel truly happy. May some wishes come true quietly, some dreams find their way home, and some ordinary days turn into memories you'll cherish forever.",
-  "Wishing you a year filled with positive energy, genuine smiles, endless blessings, good health, and success in everything you do. May you find strength whenever life gets difficult, peace when things feel uncertain, and happiness in even the smallest moments. May the right opportunities come your way, beautiful things happen when you least expect them, and every new day give you another reason to be grateful.",
-  "And above all, may life be a little kinder, brighter, and more beautiful to you this year. May everything you've been silently hoping for slowly find its way into your life. Some wishes don't need many words, and some thoughts are better left unspoken.",
-  "Sometimes, the most beautiful wishes are the ones left unsaid. Wishing you a truly wonderful New Year! ❤️✨🥂",
-];
+const CARD_EMOJI = ["🎇", "🌅", "☕", "🎉", "🎊", "🙏", "🌱", "🚪"];
 
 const state = {
   from: "", to: "", wish: "", track: 0, silent: false, guide: 0,
@@ -4163,11 +4144,6 @@ function paintMood() {
 /* un-wrapping the gift shows one long wish — a whole paragraph of it — then it
    melts away and the valley is yours. Nine seconds, or a tap, whichever first. */
 const bigWish = (to, from, wish) => {
-  // a card with its own long wish says exactly that
-  if (BIG_WISH && BIG_WISH.length) {
-    const letter = BIG_WISH.map(esc).join("\n\n");
-    return wish ? '<span class="lead">“' + esc(wish) + '”</span>\n\n' + letter : letter;
-  }
   const name = to || "friend";
   const who = from || "someone";
   return (wish ? '<span class="lead">“' + esc(wish) + '”</span> — and more than that.\n\n' : "") +
@@ -4197,16 +4173,15 @@ function showIntro() {
                                (state.to || "you") + " · " + YEAR;
   box.classList.add("on");
   clearTimeout(introTimer);
-  introTimer = null;      // no countdown at all: it stays until it is closed, so
-                          // nobody loses the message halfway through reading it
+  // nine seconds, or a little longer when the paragraph needs scrolling to read
   const tall = body && body.scrollHeight > body.clientHeight + 6;
   box.classList.toggle("scrolls", !!tall);
+  introTimer = setTimeout(() => hideIntro(true), tall ? 14000 : 9000);
 }
 function hideIntro(auto) {
   if (!introOpen) return;
   introOpen = false;
   clearTimeout(introTimer);
-  introTimer = null;
   const box = $("intro");
   if (box) box.classList.remove("on");
   if (!auto) chime();
@@ -4451,11 +4426,6 @@ let nextBlinkAt = 2.2, blinkEnd = 0, nextTiltAt = 5;
 
 /* =============================== WIRE UP ============================ */
 function on(id, fn) { const el = $(id); if (el) el.addEventListener("click", fn); }
-/* the long wish can always be called back */
-function wireAgain() {
-  const b = $("introBtn");
-  if (b) b.addEventListener("click", function (e) { e.stopPropagation(); showIntro(); });
-}
 
 /* --------------------------- playground ---------------------------- */
 function snowBurst() {
@@ -4653,7 +4623,6 @@ function wire() {
   resize();
   wire();
   buildTrackList();
-  wireAgain();
   paintCopy();
   paintMusic();
   paintWish();
@@ -4675,5 +4644,5 @@ function wire() {
 })();
 </script>
 <script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"1954b47c125f43f8b4338b3c4f804e4f","spa":2}' crossorigin="anonymous"></script>
-<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a7201a197e2b3f91',t:'MTc5ODYyMzgyNA=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a7201a197e2b3f91',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a717c3cade223d3f',t:'MTc5ODUzNjQwMw=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a717c3cade223d3f',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
 </html>
